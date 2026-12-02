@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { apiClient } from '../api/client';
 import { getVNDateISO } from '../shared/lib/datetime';
-import { LoginResponse } from '../types/auth';
+import { RegisterResponse } from '../types/auth';
 
 type RegisterField =
   | 'userName'
@@ -345,7 +345,14 @@ export const RegisterPage: React.FC = () => {
     };
 
     try {
-      const res = await apiClient.post<LoginResponse>('/auth/patient/register', payload);
+      const res = await apiClient.post<RegisterResponse>('/auth/patient/register', payload);
+      if (res.data.requiresEmailVerification) {
+        navigate('/verify-email-pending', {
+          replace: true,
+          state: { email: res.data.email, resendAfter: Date.now() + 60_000 },
+        });
+        return;
+      }
       login(res.data);
       navigate('/booking', { replace: true });
     } catch (err: unknown) {

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { LoginPage } from './pages/LoginPage';
+import { VerifyEmailPage, VerifyEmailPendingPage } from './pages/VerifyEmailPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { ProfilesPage } from './pages/ProfilesPage';
 import { EditProfilePage } from './pages/EditProfilePage';
@@ -47,6 +48,8 @@ export const App: React.FC = () => {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/verify-email" element={<VerifyEmailPage />} />
+      <Route path="/verify-email-pending" element={<VerifyEmailPendingPage />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/display" element={<PublicDisplayPage />} />
       <Route path="/__styleguide" element={<StyleguidePage />} />
