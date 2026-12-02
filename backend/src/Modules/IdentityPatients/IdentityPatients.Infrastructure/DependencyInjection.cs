@@ -54,6 +54,7 @@ public static class DependencyInjection
         this IServiceCollection services,
         string connectionString)
     {
+        services.AddScoped<PatientEmailVerification>();
         services.AddDbContext<IdentityPatientsDbContext>(options =>
             options.UseSqlServer(connectionString, sql =>
             {
@@ -69,6 +70,7 @@ public static class DependencyInjection
         this IServiceCollection services,
         IConfiguration configuration)
     {
+        services.Configure<Shared.Infrastructure.Email.EmailOptions>(configuration.GetSection(Shared.Infrastructure.Email.EmailOptions.Section));
         services.AddHttpContextAccessor();
         services.Configure<JwtOptions>(configuration.GetSection(JwtOptions.SectionName));
         services.AddScoped<ITokenService, TokenService>();

@@ -1,3 +1,5 @@
+using IdentityPatients.Application.Common;
+
 namespace IdentityPatients.Application.Auth;
 
 public sealed record LoginRequest(string UserName, string Password, string? DeviceId = null, string? DeviceIpAddress = null);
@@ -49,11 +51,19 @@ public sealed record RegisterPatientRequest(
     bool CreateSelfProfile = false,
     RegisterPatientProfileRequest? SelfProfile = null);
 
+public sealed record PatientRegistrationResponse(string? AccessToken, string Role, string UserName, Guid UserId,
+    bool RequiresEmailVerification, string? Email, Guid? DoctorId = null, Guid? RoomId = null);
+
+public sealed record VerifyEmailRequest(string? Token);
+public sealed record ResendVerificationRequest(string? Email);
+
 public interface IAuthService
 {
     Task<AuthResult> LoginStaffAsync(LoginRequest request, CancellationToken ct = default);
     Task<AuthResult> LoginPatientAsync(LoginRequest request, CancellationToken ct = default);
-    Task<AuthResult> RegisterPatientAsync(RegisterPatientRequest request, CancellationToken ct = default);
+    Task<ServiceResult> VerifyEmailAsync(string? token, CancellationToken ct = default);
+    Task ResendVerificationAsync(string? email, CancellationToken ct = default);
+    Task<ServiceResult<PatientRegistrationResponse>> RegisterPatientAsync(RegisterPatientRequest request, CancellationToken ct = default);
     Task<IdentityPatients.Application.Common.ServiceResult> LogoutRoomAsync(Guid userId, string? rawSessionToken, CancellationToken ct = default);
 }
 

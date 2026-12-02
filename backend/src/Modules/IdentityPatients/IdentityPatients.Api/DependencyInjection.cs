@@ -12,6 +12,7 @@ namespace IdentityPatients.Api;
 public static class DependencyInjection
 {
     public const string Tag = "IdentityPatients";
+    public const string PatientResendRateLimitPolicy = "patient-email-resend";
     public const string PatientRegisterRateLimitPolicy = "patient-register";
 
     public static IMvcBuilder AddIdentityPatientsApi(this IMvcBuilder builder) =>
@@ -37,12 +38,15 @@ public static class DependencyInjection
                         context.HttpContext,
                         statusCode: StatusCodes.Status429TooManyRequests,
                         title: "Quá nhiều yêu cầu",
-                        detail: "Bạn đã gửi quá nhiều yêu cầu đăng ký trong thời gian ngắn. Vui lòng thử lại sau ít phút.");
+                        detail: "Bạn đã gửi quá nhiều yêu cầu trong thời gian ngắn. Vui lòng thử lại sau ít phút.");
                 problemDetails.Extensions["code"] = "TooManyRequests";
                 context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
                 await context.HttpContext.Response.WriteAsJsonAsync(problemDetails, token);
             };
-            options.AddPolicy(PatientRegisterRateLimitPolicy, httpContext =>
+            options.AddPolicy(PatientRegisterRateLimitPolicy, PartitionByIp);
+            options.AddPolicy(PatientResendRateLimitPolicy, PartitionByIp);
+
+            RateLimitPartition<string> PartitionByIp(HttpContext httpContext)
             {
                 var ip = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
                 return RateLimitPartition.GetFixedWindowLimiter(
@@ -54,7 +58,7 @@ public static class DependencyInjection
                         QueueLimit = 0,
                         AutoReplenishment = true
                     });
-            });
+            }
         });
 
         return services;

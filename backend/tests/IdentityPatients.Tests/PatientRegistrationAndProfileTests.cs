@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -167,7 +168,7 @@ public sealed class PatientRegistrationAndProfileTests
     {
         await using var host = await IdentityTestHost.OpenAsync();
         var ct = TestContext.Current.CancellationToken;
-        var auth = new AuthService(host.Context, new FakeTokenService(), host.Get<IUnitOfWork>(), host.Get<AuditLogWriter>());
+        var auth = new AuthService(host.Context, new FakeTokenService(), host.Get<IUnitOfWork>(), host.Get<AuditLogWriter>(), host.Get<PatientEmailVerification>());
         var dbContext = host.Context;
 
         var u1 = IdentityTestData.Unique("bn_reg");
@@ -184,9 +185,9 @@ public sealed class PatientRegistrationAndProfileTests
             SelfProfile: new RegisterPatientProfileRequest("Nguyễn Bệnh Nhân", new DateOnly(1992, 4, 5), "Female", cccd1, phone1, "1 Đường A")),
             ct);
         Assert.True(ok.IsSuccess);
-        Assert.Equal(Roles.Patient, ok.Response!.Role);
+        Assert.Equal(Roles.Patient, ok.Value!.Role);
 
-        var createdRep = await dbContext.PatientRepresentatives.SingleAsync(r => r.AppUserId == ok.Response.UserId, ct);
+        var createdRep = await dbContext.PatientRepresentatives.SingleAsync(r => r.AppUserId == ok.Value.UserId, ct);
         Assert.Equal(Relationship.Self, createdRep.Relationship);
         Assert.Equal(VerificationStatus.Pending, createdRep.VerificationStatus);
         Assert.True(createdRep.IsActive);
@@ -237,13 +238,14 @@ public sealed class PatientRegistrationAndProfileTests
         await app.StartAsync(ct);
 
         using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        await using var cleanup = LiveIdentity.Create();
         HttpResponseMessage? third = null;
         for (var i = 0; i < 3; i++)
         {
             var body = JsonSerializer.Serialize(new
             {
                 userName = IdentityTestData.Unique($"rl_{i}"),
-                email = $"{IdentityTestData.Unique("rl")}@gmail.com",
+                email = $"{IdentityTestData.Unique("rl")}@example.invalid",
                 password = "Patient@2026"
             });
             var resp = await client.PostAsync("/auth/patient/register", new StringContent(body, Encoding.UTF8, "application/json"), ct);
@@ -254,6 +256,27 @@ public sealed class PatientRegistrationAndProfileTests
             else
             {
                 Assert.Equal(HttpStatusCode.Created, resp.StatusCode);
+                using var registered = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+                var response = registered.RootElement;
+                cleanup.Track(user: response.GetProperty("userId").GetGuid());
+                if (i == 0)
+                {
+                    Assert.True(response.GetProperty("requiresEmailVerification").GetBoolean());
+                    Assert.Equal(JsonValueKind.Null, response.GetProperty("accessToken").ValueKind);
+                    using var login = await client.PostAsJsonAsync("/auth/patient/login",
+                        new { userName = response.GetProperty("userName").GetString(), password = "Patient@2026" }, ct);
+                    Assert.Equal(HttpStatusCode.Forbidden, login.StatusCode);
+                    using var problem = JsonDocument.Parse(await login.Content.ReadAsStringAsync(ct));
+                    Assert.Equal("EmailNotConfirmed", problem.RootElement.GetProperty("code").GetString());
+                    const string resend = "/auth/patient/email/resend-verification";
+                    using var known = await client.PostAsJsonAsync(resend, new { email = response.GetProperty("email").GetString() }, ct);
+                    using var unknown = await client.PostAsJsonAsync(resend, new { email = "nobody@example.invalid" }, ct);
+                    Assert.Equal(HttpStatusCode.OK, known.StatusCode);
+                    Assert.Equal(known.StatusCode, unknown.StatusCode);
+                    Assert.Equal(await known.Content.ReadAsStringAsync(ct), await unknown.Content.ReadAsStringAsync(ct));
+                    using var limited = await client.PostAsJsonAsync(resend, new { email = "nobody@example.invalid" }, ct);
+                    Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+                }
                 resp.Dispose();
             }
         }

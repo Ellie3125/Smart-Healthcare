@@ -30,6 +30,10 @@ public sealed class TechnicalDataCleanupJob(SharedDbContext shared)
             DELETE TOP ({BatchSize}) FROM shared.ApiIdempotencyRecord
             WHERE ExpiresAtUtc < DATEADD(DAY, -1, SYSUTCDATETIME())
             """, ct);
+        total += await DeleteInBatchesAsync($"""
+            DELETE TOP ({BatchSize}) FROM [identity].[EmailVerificationToken]
+            WHERE ExpiresAtUtc < DATEADD(DAY, -{RetentionDays}, SYSUTCDATETIME())
+            """, ct);
         return total;
     }
 
