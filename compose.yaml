@@ -48,6 +48,15 @@ services:
   api:
     image: ${API_IMAGE:?Thiếu API_IMAGE}
     environment:
+      Email__Enabled: ${EMAIL_ENABLED:-false}
+      Email__SmtpHost: ${EMAIL_SMTP_HOST:-smtp.gmail.com}
+      Email__SmtpPort: ${EMAIL_SMTP_PORT:-587}
+      Email__UseSsl: ${EMAIL_USE_SSL:-false}
+      Email__Username: ${EMAIL_USERNAME:-}
+      Email__Password: ${EMAIL_PASSWORD:-}
+      Email__FromAddress: ${EMAIL_FROM_ADDRESS:-}
+      Email__FromName: ${EMAIL_FROM_NAME:-Smart Healthcare}
+      Email__FrontendBaseUrl: ${EMAIL_FRONTEND_BASE_URL:-http://localhost:3000}
       ASPNETCORE_ENVIRONMENT: ${APP_ENVIRONMENT:?Thiếu APP_ENVIRONMENT}
       ConnectionStrings__SmartHealthcare: ${APP_DB_CONNECTION:?Thiếu APP_DB_CONNECTION}
       ConnectionStrings__Redis: redis:6379
@@ -78,6 +87,15 @@ services:
   worker:
     image: ${WORKER_IMAGE:?Thiếu WORKER_IMAGE}
     environment:
+      Email__Enabled: ${EMAIL_ENABLED:-false}
+      Email__SmtpHost: ${EMAIL_SMTP_HOST:-smtp.gmail.com}
+      Email__SmtpPort: ${EMAIL_SMTP_PORT:-587}
+      Email__UseSsl: ${EMAIL_USE_SSL:-false}
+      Email__Username: ${EMAIL_USERNAME:-}
+      Email__Password: ${EMAIL_PASSWORD:-}
+      Email__FromAddress: ${EMAIL_FROM_ADDRESS:-}
+      Email__FromName: ${EMAIL_FROM_NAME:-Smart Healthcare}
+      Email__FrontendBaseUrl: ${EMAIL_FRONTEND_BASE_URL:-http://localhost:3000}
       DOTNET_ENVIRONMENT: ${APP_ENVIRONMENT:?Thiếu APP_ENVIRONMENT}
       ConnectionStrings__SmartHealthcare: ${APP_DB_CONNECTION:?Thiếu APP_DB_CONNECTION}
       ConnectionStrings__Redis: redis:6379
