@@ -1,6 +1,6 @@
 # Contract IdentityPatients — HTTP
 
-- Phiên bản: v0.3 Draft (18/11/2026). Claude Code viết theo yêu cầu trưởng nhóm (CLA-FIX-012, sửa ở CLA-FIX-013). Người phụ trách IdentityPatients rà soát; trưởng nhóm duyệt rồi mới chuyển sang Approved.
+- Phiên bản: v0.4 Draft (01/12/2026). Claude Code viết theo yêu cầu trưởng nhóm (CLA-FIX-012, sửa ở CLA-FIX-013). Người phụ trách IdentityPatients rà soát; trưởng nhóm duyệt rồi mới chuyển sang Approved.
 - Nguồn: Phạm vi nghiệp vụ v2.12 (mục 2.1 ý 7, 2.3); Kiến trúc hệ thống (§8.6, "Kênh, vai trò, đăng nhập"); ERD v2.4 schema `identity`; DB-05; code trong `IdentityPatients.Api/Controllers`.
 - JSON camelCase. Thời gian UTC ISO 8601 (`...Z`). Ngày dạng `yyyy-MM-dd`. Enum truyền dạng chuỗi.
 - Lỗi do module trả là `application/problem+json`, gồm `title` (tiếng Việt), `status`, `detail` và extension **`code`** (PascalCase, `docs/conventions.md` §4). Frontend và chatbot rẽ nhánh theo `code`. Khi không có mã riêng thì `code` theo status: 400 `InvalidInput`, 403 `Forbidden`, 404 `NotFound`, 409 `Conflict`. 401/403 do middleware xác thực trả thì không có thân.
@@ -38,6 +38,7 @@
 - **Mọi endpoint có policy**, trừ danh sách công khai:
   - `POST /auth/staff/login`, `POST /auth/patient/login`;
   - `POST /auth/patient/register` (công khai để bệnh nhân tự đăng ký tài khoản trên cổng `smarthealthcare.io.vn`, giới hạn tần suất fixed-window 10 request/phút/IP);
+  - `POST /auth/patient/email/verify` và `POST /auth/patient/email/resend-verification` (xác nhận tài khoản trước khi đăng nhập);
   - `GET /api/billing/payments/vnpay/ipn` (callback VNPAY, xác minh bằng chữ ký);
   - `/`, `/openapi/v1.json`, `/swagger` (chỉ Development).
 
@@ -53,6 +54,7 @@
 | Endpoint | Policy | Được phép | Mọi vai trò khác |
 |---|---|---|---|
 | `POST /auth/staff/login`, `POST /auth/patient/login`, `POST /auth/patient/register` | công khai | — | — |
+| `POST /auth/patient/email/verify`, `POST /auth/patient/email/resend-verification` | công khai | — | — |
 | `POST /auth/room/logout` | `RoomAccountOnly` | `RoomAccount` (kênh Staff) | 403 |
 | `GET /me` | `AnyChannel` | mọi vai trò, đúng kênh | 403 khi sai kênh |
 | `/api/patient/profiles/**` | `PatientOnly` | Patient (kênh Patient) | 403 |
@@ -89,10 +91,20 @@ Request và response như trên, `role` là `Patient`.
 | Status | `code` | Khi nào |
 |---|---|---|
 | 401 | `InvalidCredentials` | Như kênh nhân viên, kể cả tài khoản nhân viên hay tài khoản phòng đăng nhập kênh này |
+| 403 | `EmailNotConfirmed` | Đúng mật khẩu và kênh bệnh nhân, nhưng tài khoản có email chưa xác nhận |
 
 ### POST `/auth/patient/register` (công khai, rate-limit `patient-register`)
 
 Tạo `AppUser` bệnh nhân (`Patient`, không có `Staff`/`RoomAccount`), tùy chọn kèm hồ sơ `Self` (`Pending`) trong cùng transaction. Trùng `userName` / `email` / `phoneNumber` → 409; trùng CCCD ở hồ sơ `Self` → 409 thông điệp chung; vượt ngưỡng rate-limit → 429 `TooManyRequests`.
+
+Đăng ký chỉ bằng số điện thoại trả 201 với `accessToken` và `requiresEmailVerification: false`. Khi có email, API trả 201 với `requiresEmailVerification: true`, địa chỉ `email` đã chuẩn hóa và `accessToken: null`. Cả hai phản hồi đều có `userId`, `userName` và `role`.
+
+### Xác nhận email bệnh nhân
+
+Hai endpoint này công khai để bệnh nhân có thể xác nhận địa chỉ và xin liên kết mới trước khi được cấp JWT.
+
+- `POST /auth/patient/email/verify` nhận `{ "token": "..." }`. Liên kết dùng một lần và có hiệu lực 24 giờ. Thành công trả 204. Token thiếu, hết hạn, đã dùng hoặc đã thu hồi trả 400 với mã `InvalidOrExpiredVerificationToken`.
+- `POST /auth/patient/email/resend-verification` nhận `{ "email": "..." }`. Phản hồi 200 có cùng thông báo cho mọi địa chỉ. Với bệnh nhân đang chờ xác nhận, sau ít nhất 60 giây kể từ lần cấp trước, API thu hồi liên kết cũ và xếp thư mới vào Outbox. Vượt 10 yêu cầu/phút/IP trả 429 `TooManyRequests`.
 
 ### POST `/auth/room/logout` (`RoomAccountOnly`)
 

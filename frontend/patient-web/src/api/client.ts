@@ -23,7 +23,7 @@ apiClient.interceptors.response.use(
     if (error.response?.status === 401) {
       localStorage.removeItem('patient_token');
       localStorage.removeItem('patient_user');
-      if (window.location.pathname !== '/login' && window.location.pathname !== '/register') {
+      if (!['/login', '/register', '/verify-email', '/verify-email-pending'].includes(window.location.pathname)) {
         window.location.href = '/login';
       }
     }

@@ -15,6 +15,7 @@ export const LoginPage: React.FC = () => {
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [needsVerification, setNeedsVerification] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const from = (location.state as { from?: { pathname: string } })?.from?.pathname || '/booking';
@@ -41,6 +42,7 @@ export const LoginPage: React.FC = () => {
       return;
     }
 
+    setNeedsVerification(false);
     setIsSubmitting(true);
     setErrorMsg(null);
 
@@ -58,8 +60,11 @@ export const LoginPage: React.FC = () => {
       login(res.data);
       navigate(from, { replace: true });
     } catch (err: unknown) {
-      const errorObj = err as { response?: { status?: number; data?: { detail?: string; title?: string } } };
-      if (errorObj.response?.data?.detail) {
+      const errorObj = err as { response?: { status?: number; data?: { detail?: string; title?: string; code?: string } } };
+      if (errorObj.response?.status === 403 && errorObj.response.data?.code === 'EmailNotConfirmed') {
+        setNeedsVerification(true);
+        setErrorMsg('Vui lòng xác nhận email trước khi đăng nhập.');
+      } else if (errorObj.response?.data?.detail) {
         setErrorMsg(errorObj.response.data.detail);
       } else if (errorObj.response?.status === 401) {
         setErrorMsg('Tên đăng nhập hoặc mật khẩu không chính xác.');
@@ -149,7 +154,11 @@ export const LoginPage: React.FC = () => {
           {errorMsg && (
             <div className="mb-5 p-4 rounded-xl bg-error-container border border-[#ffb4ab]/70 flex items-start gap-3 text-sm text-[#93000a]">
               <span className="material-symbols-outlined text-[20px] shrink-0 mt-0.5">error</span>
-              <div className="flex-1 leading-relaxed">{errorMsg}</div>
+              <div className="flex-1 leading-relaxed">{errorMsg}
+                {needsVerification && <Link to="/verify-email-pending" className="block font-semibold underline">
+                  Gửi lại email xác nhận
+                </Link>}
+              </div>
             </div>
           )}
 
