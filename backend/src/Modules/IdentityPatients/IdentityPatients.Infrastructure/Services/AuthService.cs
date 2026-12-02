@@ -19,7 +19,8 @@ public sealed class AuthService(
     IdentityPatientsDbContext dbContext,
     ITokenService tokenService,
     IUnitOfWork unitOfWork,
-    AuditLogWriter auditLog) : IAuthService
+    AuditLogWriter auditLog,
+    PatientEmailVerification verification) : IAuthService
 {
     public const string InvalidCredentialsCode = "InvalidCredentials";
 
@@ -51,6 +52,9 @@ public sealed class AuthService(
         {
             return InvalidCredentials();
         }
+
+        if (channel == Channels.Patient && user.Email is not null && !user.EmailConfirmed)
+            return AuthResult.Failure(403, "Email chưa được xác nhận", "Vui lòng xác nhận email trước khi đăng nhập.", "EmailNotConfirmed");
 
         string? rawRoomSessionToken = null;
         if (account.RoomAccountId is { } roomAccountId)
@@ -182,34 +186,40 @@ public sealed class AuthService(
         }, ct);
     }
 
-    public async Task<AuthResult> RegisterPatientAsync(RegisterPatientRequest request, CancellationToken ct = default)
+    public Task<ServiceResult> VerifyEmailAsync(string? token, CancellationToken ct = default) =>
+        verification.VerifyAsync(token, ct);
+
+    public Task ResendVerificationAsync(string? email, CancellationToken ct = default) =>
+        verification.ResendAsync(email, ct);
+
+    public async Task<ServiceResult<PatientRegistrationResponse>> RegisterPatientAsync(RegisterPatientRequest request, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(request.UserName) || request.UserName.Trim().Length > 200)
         {
-            return AuthResult.Failure(400, "Dữ liệu không hợp lệ", "Tên đăng nhập không hợp lệ (bắt buộc, tối đa 200 ký tự).", "InvalidUserName");
+            return ServiceResult<PatientRegistrationResponse>.Failure(400, "Dữ liệu không hợp lệ", "Tên đăng nhập không hợp lệ (bắt buộc, tối đa 200 ký tự).", code: "InvalidUserName");
         }
 
         if (string.IsNullOrWhiteSpace(request.Password) || request.Password.Length < PasswordHashing.MinPasswordLength)
         {
-            return AuthResult.Failure(400, "Dữ liệu không hợp lệ", $"Mật khẩu phải có ít nhất {PasswordHashing.MinPasswordLength} ký tự.", "InvalidPassword");
+            return ServiceResult<PatientRegistrationResponse>.Failure(400, "Dữ liệu không hợp lệ", $"Mật khẩu phải có ít nhất {PasswordHashing.MinPasswordLength} ký tự.", code: "InvalidPassword");
         }
 
         var normalizedUserName = request.UserName.Trim();
         var normalizedEmail = string.IsNullOrWhiteSpace(request.Email) ? null : request.Email.Trim().ToLowerInvariant();
-        if (normalizedEmail is not null && (normalizedEmail.Length > 256 || !MailAddress.TryCreate(normalizedEmail, out _)))
+        if (normalizedEmail is not null && (normalizedEmail.Length > 256 || !MailAddress.TryCreate(normalizedEmail, out var address) || address.Address != normalizedEmail))
         {
-            return AuthResult.Failure(400, "Dữ liệu không hợp lệ", "Địa chỉ email không đúng định dạng.", "InvalidEmail");
+            return ServiceResult<PatientRegistrationResponse>.Failure(400, "Dữ liệu không hợp lệ", "Địa chỉ email không đúng định dạng.", code: "InvalidEmail");
         }
 
         var (normalizedPhone, phoneError) = PatientInputValidator.ValidateVietnamesePhone(request.PhoneNumber, required: false);
         if (phoneError is { } phoneErr)
         {
-            return AuthResult.Failure(400, phoneErr.Title, phoneErr.Detail, phoneErr.Code);
+            return ServiceResult<PatientRegistrationResponse>.Failure(400, phoneErr.Title, phoneErr.Detail, code: phoneErr.Code);
         }
 
         if (normalizedEmail is null && normalizedPhone is null)
         {
-            return AuthResult.Failure(400, "Dữ liệu không hợp lệ", "Vui lòng cung cấp email hoặc số điện thoại để đăng ký.", "MissingContact");
+            return ServiceResult<PatientRegistrationResponse>.Failure(400, "Dữ liệu không hợp lệ", "Vui lòng cung cấp email hoặc số điện thoại để đăng ký.", code: "MissingContact");
         }
 
         // Kiểm tra trùng UserName, Email hoặc PhoneNumber
@@ -220,7 +230,7 @@ public sealed class AuthService(
 
         if (duplicateUser)
         {
-            return AuthResult.Failure(409, "Xung đột dữ liệu", "Tên đăng nhập, email hoặc số điện thoại đã được đăng ký.", "DuplicateUser");
+            return ServiceResult<PatientRegistrationResponse>.Failure(409, "Xung đột dữ liệu", "Tên đăng nhập, email hoặc số điện thoại đã được đăng ký.", code: "DuplicateUser");
         }
 
         Patient? patient = null;
@@ -239,7 +249,7 @@ public sealed class AuthService(
 
             if (fieldError is { } err)
             {
-                return AuthResult.Failure(400, err.Title, err.Detail, err.Code);
+                return ServiceResult<PatientRegistrationResponse>.Failure(400, err.Title, err.Detail, code: err.Code);
             }
 
             var validated = fields!;
@@ -248,7 +258,7 @@ public sealed class AuthService(
                 var cccdExists = await dbContext.Patients.AsNoTracking().AnyAsync(p => p.NationalId == validated.NationalId, ct);
                 if (cccdExists)
                 {
-                    return AuthResult.Failure(409, "Xung đột dữ liệu", PatientInputValidator.DuplicateNationalIdMessage, PatientProfileService.DuplicateNationalIdCode);
+                    return ServiceResult<PatientRegistrationResponse>.Failure(409, "Xung đột dữ liệu", PatientInputValidator.DuplicateNationalIdMessage, code: PatientProfileService.DuplicateNationalIdCode);
                 }
             }
 
@@ -303,22 +313,28 @@ public sealed class AuthService(
                     dbContext.Patients.Add(patient);
                     dbContext.PatientRepresentatives.Add(representative);
                 }
-                await dbContext.SaveChangesAsync(token);
+                if (normalizedEmail is null)
+                    await dbContext.SaveChangesAsync(token);
+                else
+                    await verification.IssueAsync(newUser, normalizedEmail, token);
             }, ct);
         }
-        catch (DbUpdateException ex)
+        catch (DbUpdateException ex) when (IsUniqueViolation(ex, ""))
         {
             dbContext.ChangeTracker.Clear();
             if (IsUniqueViolation(ex, "NationalId"))
             {
-                return AuthResult.Failure(409, "Xung đột dữ liệu", PatientInputValidator.DuplicateNationalIdMessage, PatientProfileService.DuplicateNationalIdCode);
+                return ServiceResult<PatientRegistrationResponse>.Failure(409, "Xung đột dữ liệu", PatientInputValidator.DuplicateNationalIdMessage, code: PatientProfileService.DuplicateNationalIdCode);
             }
 
-            return AuthResult.Failure(409, "Xung đột dữ liệu", "Tên đăng nhập, email hoặc số điện thoại đã được đăng ký.", "DuplicateUser");
+            return ServiceResult<PatientRegistrationResponse>.Failure(409, "Xung đột dữ liệu", "Tên đăng nhập, email hoặc số điện thoại đã được đăng ký.", code: "DuplicateUser");
         }
 
-        var accessToken = tokenService.GenerateAccessToken(newUser, Roles.Patient, Channels.Patient, null, null);
-        return AuthResult.Success(new LoginResponse(accessToken, Roles.Patient, newUser.UserName, newUser.Id, null, null));
+        var accessToken = normalizedEmail is null
+            ? tokenService.GenerateAccessToken(newUser, Roles.Patient, Channels.Patient, null, null)
+            : null;
+        return ServiceResult<PatientRegistrationResponse>.Success(new(accessToken, Roles.Patient, newUser.UserName,
+            newUser.Id, normalizedEmail is not null, normalizedEmail), 201);
     }
 
     private static bool IsUniqueViolation(DbUpdateException ex, string keyPart)
@@ -328,6 +344,6 @@ public sealed class AuthService(
             return string.IsNullOrEmpty(keyPart) || sqlEx.Message.Contains(keyPart, StringComparison.OrdinalIgnoreCase);
         }
 
-        return ex.Message.Contains(keyPart, StringComparison.OrdinalIgnoreCase);
+        return false;
     }
 }

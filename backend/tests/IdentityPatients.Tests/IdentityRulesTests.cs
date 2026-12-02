@@ -373,7 +373,7 @@ public sealed class IdentityRulesTests
 
         var results = await RaceAsync(live, 5, sp => new AuthService(
                 sp.GetRequiredService<IdentityPatientsDbContext>(), new NoTokens(),
-                sp.GetRequiredService<IUnitOfWork>(), sp.GetRequiredService<AuditLogWriter>())
+                sp.GetRequiredService<IUnitOfWork>(), sp.GetRequiredService<AuditLogWriter>(), sp.GetRequiredService<PatientEmailVerification>())
             .LoginStaffAsync(new LoginRequest(user.UserName, IdentityTestData.Password), Ct));
 
         Assert.All(results, r => Assert.True(r.IsSuccess));

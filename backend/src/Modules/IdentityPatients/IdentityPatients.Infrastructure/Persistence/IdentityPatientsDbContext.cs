@@ -10,6 +10,7 @@ public sealed class IdentityPatientsDbContext(DbContextOptions<IdentityPatientsD
     public const string Schema = "identity";
 
     public DbSet<AppUser> AppUsers => Set<AppUser>();
+    public DbSet<EmailVerificationToken> EmailVerificationTokens => Set<EmailVerificationToken>();
     public DbSet<Patient> Patients => Set<Patient>();
     public DbSet<Doctor> Doctors => Set<Doctor>();
     public DbSet<Staff> Staffs => Set<Staff>();

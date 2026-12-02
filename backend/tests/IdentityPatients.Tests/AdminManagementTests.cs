@@ -307,7 +307,7 @@ public sealed class AdminManagementTests
             ct);
         Assert.True(ok.IsSuccess);
 
-        var auth = new AuthService(dbContext, new FakeTokenService(), host.Get<IUnitOfWork>(), host.Get<AuditLogWriter>());
+        var auth = new AuthService(dbContext, new FakeTokenService(), host.Get<IUnitOfWork>(), host.Get<AuditLogWriter>(), host.Get<PatientEmailVerification>());
         var loginRes = await auth.LoginStaffAsync(new LoginRequest(targetDoctorUser.UserName, "DoctorNew@2026"), ct);
         Assert.True(loginRes.IsSuccess);
 

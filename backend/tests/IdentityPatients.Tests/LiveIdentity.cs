@@ -49,6 +49,7 @@ internal sealed class LiveIdentity : IAsyncDisposable
         var rooms = In(_rooms);
         var patients = In(_patients);
         var sql = $"""
+            DELETE FROM [shared].[OutboxMessage] WHERE [AggregateType] = 'AppUser' AND [AggregateId] IN ({users});
             DELETE FROM [shared].[AuditLog] WHERE [PerformedByUserId] IN ({users});
             DELETE s FROM [identity].[RoomDeviceSession] s JOIN [identity].[RoomAccount] a ON a.[Id] = s.[RoomAccountId] WHERE a.[AppUserId] IN ({users}) OR a.[RoomId] IN ({rooms});
             DELETE x FROM [identity].[StaffShiftAssignment] x LEFT JOIN [identity].[Staff] s ON s.[Id] = x.[StaffId] WHERE s.[AppUserId] IN ({users}) OR x.[RoomId] IN ({rooms});
