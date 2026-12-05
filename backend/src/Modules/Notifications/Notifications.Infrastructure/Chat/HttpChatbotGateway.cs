@@ -121,8 +121,11 @@ internal sealed class HttpChatbotGateway(HttpClient http, IOptions<ChatbotOption
         return message;
     }
 
+    // Chỉ nhận http(s): trên Linux "/" (BaseUrl trống) cũng là URI tuyệt đối dạng file:///.
     private Uri? BaseUri() => !string.IsNullOrWhiteSpace(options.Value.InternalKey)
-        && Uri.TryCreate(options.Value.BaseUrl?.TrimEnd('/') + "/", UriKind.Absolute, out var uri) ? uri : null;
+        && !string.IsNullOrWhiteSpace(options.Value.BaseUrl)
+        && Uri.TryCreate(options.Value.BaseUrl.TrimEnd('/') + "/", UriKind.Absolute, out var uri)
+        && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) ? uri : null;
 
     private async Task<ChatTurnFailure> FailureAsync(HttpResponseMessage response, CancellationToken ct)
     {
