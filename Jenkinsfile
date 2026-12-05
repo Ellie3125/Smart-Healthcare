@@ -21,6 +21,17 @@ pipeline {
     CI_ENV = '.env.staging.ci'
   }
   stages {
+    stage('Test') {
+      steps {
+        // Test chạy trong container SDK ghim tag (cùng backend.Dockerfile), test đỏ thì dừng trước khi build và deploy.
+        // Jenkins mount /var/jenkins_home cùng đường dẫn trên host nên Docker của host thấy $WORKSPACE.
+        // SqlServerTests tự bỏ qua khi không có chuỗi kết nối DB test.
+        sh '''#!/usr/bin/env bash
+          set -euo pipefail
+          docker run --rm --user "$(id -u):$(id -g)"             -e HOME=/tmp -e DOTNET_CLI_HOME=/tmp -e DOTNET_NOLOGO=1 -e NUGET_PACKAGES=/ws/.nuget-cache             -v "$WORKSPACE:/ws" -w /ws/backend mcr.microsoft.com/dotnet/sdk:10.0.404             dotnet test SmartHealthcare.slnx -c Release
+        '''
+      }
+    }
     stage('Build và deploy') {
       steps {
         withCredentials([file(credentialsId: 'staging-env', variable: 'ENV_SRC')]) {
