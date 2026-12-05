@@ -21,6 +21,7 @@ import {
 } from '../../shared/ui';
 import { createIdempotencyKey } from '../../shared/lib/idempotency';
 import { extractFriendlyError } from '../../shared/lib/errors';
+import { CATALOG_CACHE_OPTIONS } from '../../shared/api/cacheTimes';
 import type {
   DoctorEncounterWorkspaceDto,
   Icd10CodeOption,
@@ -67,8 +68,9 @@ export const DoctorPage: React.FC = () => {
 
 
   const clsServicesQuery = useQuery({
-    queryKey: ['staff', 'doctor-cls-services'],
+    queryKey: ['staff', 'doctor-cls-services', { pageSize: 100 }],
     queryFn: () => clinicalStaffApi.listOrderableClsServices(),
+    ...CATALOG_CACHE_OPTIONS.CATALOG,
   });
 
   // Mở lượt đang khám của phòng khi vào trang.
