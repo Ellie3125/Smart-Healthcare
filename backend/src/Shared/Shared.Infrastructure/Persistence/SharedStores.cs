@@ -21,7 +21,6 @@ internal sealed class IntegrationEventPublisher(SharedDbContext shared, OutboxWr
     {
         [EventType.PaymentVerified] = AggregateType.PaymentIntent,
         [EventType.TicketCheckedIn] = AggregateType.QueueTicket,
-        [EventType.EncounterOpened] = AggregateType.Encounter,
         [EventType.ResultPublished] = AggregateType.CLSResult,
         [EventType.AppointmentConfirmed] = AggregateType.Appointment,
         [EventType.AppointmentCancelled] = AggregateType.Appointment,
