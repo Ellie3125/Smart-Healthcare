@@ -289,4 +289,40 @@ public sealed class PatientRegistrationAndProfileTests
             Assert.Equal("TooManyRequests", json.RootElement.GetProperty("code").GetString());
         }
     }
+
+    [Fact]
+    public async Task Http_Login_RateLimiter_Returns429WhenLimitExceeded()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var connectionString = TestDatabase.RequiredConnectionString();
+
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Configuration["Jwt:SigningKey"] = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        builder.Configuration["Jwt:Issuer"] = builder.Configuration["Jwt:Audience"] = "IdentityPatients.Tests";
+        builder.Services.AddControllers().AddIdentityPatientsApi();
+        builder.Services.AddProblemDetails();
+        builder.Services.AddPatientRegisterRateLimiter(loginPermitLimit: 2);
+        builder.Services.AddIdentityPatientsInfrastructure(builder.Configuration, connectionString)
+            .AddSharedInfrastructure(connectionString)
+            .AddUnitOfWorkParticipant<IdentityPatientsDbContext>();
+
+        await using var app = builder.Build();
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.UseRateLimiter();
+        app.MapControllers();
+        await app.StartAsync(ct);
+
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        var body = new { userName = IdentityTestData.Unique("nouser"), password = "Wrong@2026" };
+        for (var i = 0; i < 2; i++)
+        {
+            using var denied = await client.PostAsJsonAsync("/auth/patient/login", body, ct);
+            Assert.NotEqual(HttpStatusCode.TooManyRequests, denied.StatusCode);
+        }
+        // Cùng IP: đăng nhập nhân viên dùng chung bộ đếm với bệnh nhân.
+        using var limited = await client.PostAsJsonAsync("/auth/staff/login", body, ct);
+        Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+    }
 }

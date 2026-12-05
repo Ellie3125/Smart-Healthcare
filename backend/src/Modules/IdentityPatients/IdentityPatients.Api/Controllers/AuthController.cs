@@ -13,6 +13,7 @@ public sealed class AuthController(IAuthService authService) : ApiControllerBase
 {
     private readonly IAuthService _authService = authService;
 
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting(DependencyInjection.LoginRateLimitPolicy)]
     [HttpPost("auth/staff/login")]
     [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
@@ -29,6 +30,7 @@ public sealed class AuthController(IAuthService authService) : ApiControllerBase
         return Ok(result.Response);
     }
 
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting(DependencyInjection.LoginRateLimitPolicy)]
     [HttpPost("auth/patient/login")]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status200OK)]
