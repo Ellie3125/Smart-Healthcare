@@ -1,5 +1,8 @@
 # Override cho laptop dev (CTR-03). Build image từ source; Staging/Prod pull image theo digest, không build (OPS-02).
 #   docker compose --env-file .env.dev -f compose.yaml -f compose.dev.yaml up -d --build
+# Hai replica: đặt API_REPLICAS=2 và API_HOST_PORT=0 trong môi trường hoặc .env.dev trước khi chạy cùng lệnh.
+# Xem cổng từng bản: docker compose --env-file .env.dev -f compose.yaml -f compose.dev.yaml port --index 1 api 8080
+# (đổi --index 2 cho bản còn lại). Mỗi bản kế thừa mem_limit 768m từ compose.yaml.
 # Thứ tự: sqlserver healthy → db-init (tạo DB, login runtime) → migrator (8 migration bundle) → api, worker.
 # Seed dữ liệu giả lập (một lệnh, chạy lại được): docker compose --env-file .env.dev -f compose.yaml -f compose.dev.yaml run --rm api seed
 # Migration ở Staging/Prod là bước release có kiểm soát (DB-03), không nằm trong compose base.
@@ -55,6 +58,23 @@ services:
     networks: [backend]
 
   api:
+    # Image ASP.NET có bash, không có curl/wget; probe route công khai đọc DB, không lộ dữ liệu bệnh nhân.
+    healthcheck:
+      test:
+        - CMD
+        - /bin/bash
+        - -ec
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/8080;
+          printf 'GET /api/scheduling/public/display?roomId=00000000-0000-0000-0000-000000000001 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3;
+          IFS= read -r status <&3;
+          [[ "$$status" == *" 200 "* ]]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    deploy:
+      replicas: ${API_REPLICAS:-1}
     build:
       context: ./backend
       dockerfile: ../infrastructure/docker/backend.Dockerfile
@@ -65,7 +85,7 @@ services:
     depends_on:
       migrator:
         condition: service_completed_successfully
-    # Chỉ bind loopback (OPS-01). Development: http://127.0.0.1:8080/swagger
+    # Chỉ bind loopback (OPS-01). Mặc định một bản ở :8080/swagger; API_HOST_PORT=0 cấp cổng động cho từng replica.
     ports:
       - "127.0.0.1:${API_HOST_PORT:-8080}:8080"
 
