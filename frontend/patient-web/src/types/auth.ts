@@ -13,6 +13,10 @@ export interface LoginResponse {
   userId: string;
 }
 
+export type RegisterResponse =
+  | (LoginResponse & { requiresEmailVerification?: false })
+  | { requiresEmailVerification: true; email: string; accessToken?: null };
+
 export interface RegisterRequest {
   userName: string;
   email?: string;

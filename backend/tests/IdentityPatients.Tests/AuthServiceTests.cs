@@ -33,7 +33,7 @@ public sealed class AuthServiceTests
         var user = host.Context.AddUser(role, isActive);
         await host.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
         var tokens = new FakeTokenService();
-        return (host, new AuthService(host.Context, tokens, host.Get<IUnitOfWork>(), host.Get<AuditLogWriter>()), tokens, user);
+        return (host, new AuthService(host.Context, tokens, host.Get<IUnitOfWork>(), host.Get<AuditLogWriter>(), host.Get<PatientEmailVerification>()), tokens, user);
     }
 
     private static void AssertInvalidCredentials(AuthResult result)

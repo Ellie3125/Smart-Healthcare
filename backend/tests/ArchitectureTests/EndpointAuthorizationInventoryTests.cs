@@ -37,6 +37,8 @@ public sealed class EndpointAuthorizationInventoryTests
         "auth/staff/login",
         "auth/patient/login",
         "auth/patient/register",
+        "auth/patient/email/verify",
+        "auth/patient/email/resend-verification",
         "api/billing/payments/vnpay/ipn", // callback VNPAY, xác minh bằng chữ ký HMAC
         "api/scheduling/public/display", // W4-02 REST, yêu cầu 17/11: chỉ số vé, không định danh bệnh nhân.
         "hubs/public-display", // W4-01: màn hình gọi số công khai, chỉ nhận số vé.

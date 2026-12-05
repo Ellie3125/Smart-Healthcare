@@ -9,10 +9,11 @@ namespace IdentityPatients.Api.Controllers;
 
 [ApiController]
 [Route("")]
-public sealed class AuthController(IAuthService authService) : ControllerBase
+public sealed class AuthController(IAuthService authService) : ApiControllerBase
 {
     private readonly IAuthService _authService = authService;
 
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting(DependencyInjection.LoginRateLimitPolicy)]
     [HttpPost("auth/staff/login")]
     [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
@@ -29,7 +30,9 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
         return Ok(result.Response);
     }
 
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting(DependencyInjection.LoginRateLimitPolicy)]
     [HttpPost("auth/patient/login")]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> PatientLogin([FromBody] LoginRequest request, CancellationToken ct)
@@ -47,21 +50,27 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
 
     [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("patient-register")]
     [HttpPost("auth/patient/register")]
-    [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(PatientRegistrationResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> PatientRegister([FromBody] RegisterPatientRequest request, CancellationToken ct)
     {
-        var result = await _authService.RegisterPatientAsync(request, ct);
-        if (!result.IsSuccess)
-        {
-            var problem = ProblemDetailsFactory.CreateProblemDetails(HttpContext, result.StatusCode, result.ErrorTitle, detail: result.ErrorDetail);
-            problem.Extensions["code"] = result.ErrorCode;
-            return new ObjectResult(problem) { StatusCode = result.StatusCode };
-        }
+        return HandleResult(await _authService.RegisterPatientAsync(request, ct));
+    }
 
-        return StatusCode(StatusCodes.Status201Created, result.Response);
+    [HttpPost("auth/patient/email/verify")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> VerifyEmail([FromBody] VerifyEmailRequest request, CancellationToken ct) =>
+        HandleResult(await _authService.VerifyEmailAsync(request.Token, ct));
+
+    [HttpPost("auth/patient/email/resend-verification")]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting(DependencyInjection.PatientResendRateLimitPolicy)]
+    public async Task<IActionResult> ResendVerification([FromBody] ResendVerificationRequest request, CancellationToken ct)
+    {
+        await _authService.ResendVerificationAsync(request.Email, ct);
+        return Ok(new { message = "Nếu tài khoản cần xác nhận, bạn sẽ nhận được email hướng dẫn." });
     }
 
     [Authorize(Policy = Policies.RoomAccountOnly)]

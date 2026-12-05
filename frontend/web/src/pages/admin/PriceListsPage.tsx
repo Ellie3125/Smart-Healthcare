@@ -17,6 +17,7 @@ import {
   useToast,
 } from '../../shared/ui';
 import { extractFriendlyError } from '../../shared/lib/errors';
+import { CATALOG_CACHE_OPTIONS } from '../../shared/api/cacheTimes';
 
 export const PriceListsPage: React.FC = () => {
   const queryClient = useQueryClient();
@@ -28,8 +29,10 @@ export const PriceListsPage: React.FC = () => {
   const [baseFee, setBaseFee] = useState('150000');
 
   const query = useQuery({
-    queryKey: ['admin', 'price-lists'],
+    // Chỉ dùng để hiển thị danh mục bảng giá; tính tiền/thu phí luôn đọc khoản thu từ server.
+    queryKey: ['admin', 'price-lists', { pageSize: 100 }],
     queryFn: () => adminOpsApi.listPriceLists(),
+    ...CATALOG_CACHE_OPTIONS.PRICE_DISPLAY,
   });
 
   const createMutation = useMutation({

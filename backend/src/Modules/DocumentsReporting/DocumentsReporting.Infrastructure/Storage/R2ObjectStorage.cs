@@ -61,7 +61,8 @@ public sealed class R2ObjectStorage(HttpClient httpClient, R2Options options, IL
             {
                 var errorBody = await response.Content.ReadAsStringAsync(ct);
                 logger.LogError("Upload R2 lỗi {Status}, key {Key}: {Body}", (int)response.StatusCode, key, errorBody);
-                throw new InvalidOperationException($"Lỗi tải tệp lên Cloudflare R2: Status {response.StatusCode}, Chi tiết: {errorBody}");
+                // Body lỗi R2 có thể chứa bucket, key, request id: chỉ ghi log, không đưa vào exception.
+                throw new InvalidOperationException($"Lỗi tải tệp lên Cloudflare R2: Status {(int)response.StatusCode}.");
             }
         }
     }
@@ -85,8 +86,10 @@ public sealed class R2ObjectStorage(HttpClient httpClient, R2Options options, IL
         if (!response.IsSuccessStatusCode)
         {
             var errorBody = await response.Content.ReadAsStringAsync(ct);
+            var status = (int)response.StatusCode;
             response.Dispose();
-            throw new InvalidOperationException($"Lỗi tải tệp từ Cloudflare R2: Status {response.StatusCode}, Chi tiết: {errorBody}");
+            logger.LogError("Download R2 lỗi {Status}, key {Key}: {Body}", status, key, errorBody);
+            throw new InvalidOperationException($"Lỗi tải tệp từ Cloudflare R2: Status {status}.");
         }
 
         // Trả luồng dữ liệu stream

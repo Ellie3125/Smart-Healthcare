@@ -3,7 +3,11 @@ using Billing.Infrastructure;
 using Clinical.Infrastructure;
 using Hangfire;
 using Hangfire.SqlServer;
+using IdentityPatients.Application.Auth;
 using IdentityPatients.Contracts;
+using Shared.Abstractions;
+using Shared.Infrastructure.Email;
+using Shared.Infrastructure.Persistence.Enums;
 using IdentityPatients.Infrastructure;
 using IdentityPatients.Infrastructure.Services;
 using Microsoft.Data.SqlClient;
@@ -56,6 +60,10 @@ public static class WorkerServices
             // PaymentVerifiedHandler báo giá lại phí khám qua IBillingModule (W2-06).
             .AddBillingInfrastructure(connectionString)
             .AddOutboxDispatcher(configuration.GetSection(OutboxOptions.Section).Get<OutboxOptions>() ?? new OutboxOptions())
+            .Configure<EmailOptions>(configuration.GetSection(EmailOptions.Section))
+            .AddScoped<IEmailSender, MailKitEmailSender>()
+            .AddScoped<IIntegrationEventHandler<EmailVerificationRequestedEvent>, EmailVerificationRequestedHandler>()
+            .AddOutboxEvent<EmailVerificationRequestedEvent>(EventType.EmailVerificationRequested)
             .AddOutboxEvent<PaymentVerified>()
             // Billing gắn phí khám đã thu với lịch hẹn (ExamChargeLinker). Module khác nhận sự kiện này thì chỉ đăng ký handler,
             // không gọi AddOutboxEvent lần nữa.

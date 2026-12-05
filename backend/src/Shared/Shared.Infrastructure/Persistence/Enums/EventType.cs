@@ -11,5 +11,6 @@ public enum EventType
     QueueCalled,
     ClsTicketCancelled,
     ReturnTicketActivated,
-    AppointmentDoctorChanged
+    AppointmentDoctorChanged,
+    EmailVerificationRequested
 }

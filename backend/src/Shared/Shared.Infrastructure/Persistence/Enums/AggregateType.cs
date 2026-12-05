@@ -6,5 +6,6 @@ public enum AggregateType
     QueueTicket,
     Encounter,
     CLSResult,
-    Appointment
+    Appointment,
+    AppUser
 }

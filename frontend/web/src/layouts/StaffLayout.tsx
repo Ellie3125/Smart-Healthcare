@@ -1,19 +1,22 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { LogOut, Menu, Radio, X } from 'lucide-react';
+import { LogOut, Menu, X } from 'lucide-react';
 import { apiClient } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
-import { createStaffRealtimeConnection, SignalRStatus } from '../shared/lib/signalr';
+import { createStaffRealtimeConnection } from '../shared/lib/signalr';
 import { onRoomSessionReplaced } from '../shared/lib/http';
 import { useToast } from '../shared/ui';
 import { ROLE_MENUS } from './menus';
 
-const StaffRealtimeContext = createContext<SignalRStatus>('connecting');
+const sidebarBackgroundModules = import.meta.glob('../background/*.{png,jpg,jpeg,webp,avif,svg}', {
+  eager: true,
+  import: 'default',
+}) as Record<string, string>;
 
-export function useStaffRealtimeStatus(): SignalRStatus {
-  return useContext(StaffRealtimeContext);
-}
+const sidebarBackgroundUrl = Object.entries(sidebarBackgroundModules)
+  .sort(([a], [b]) => a.localeCompare(b))
+  .map(([, url]) => url)[0];
 
 function getRoleDisplayName(role: string): string {
   switch (role) {
@@ -37,7 +40,6 @@ export const StaffLayout: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { pushToast } = useToast();
-  const [rtStatus, setRtStatus] = useState<SignalRStatus>('connecting');
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const menus = user?.role ? ROLE_MENUS[user.role] ?? [] : [];
@@ -52,7 +54,6 @@ export const StaffLayout: React.FC = () => {
       () => localStorage.getItem('token'),
       ['NotificationReceived', 'QueueUpdated', 'SessionReplaced', 'AppointmentsUpdated'],
       {
-        onStatusChange: setRtStatus,
         onEvent: (eventName, payload) => {
           if (eventName === 'SessionReplaced') {
             navigate('/session-replaced', { replace: true });
@@ -131,20 +132,16 @@ export const StaffLayout: React.FC = () => {
           </button>
         </div>
 
-        {/* HIS Online pill */}
-        <div className="px-4 shrink-0">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-secondary-container/60 rounded-full">
-            <span className="w-2 h-2 rounded-full bg-primary animate-pulse" aria-hidden="true" />
-            <span className="text-xs font-medium text-on-secondary-container">Nội bộ bệnh viện (HIS Online)</span>
-          </div>
-        </div>
-
         {/* Navigation links */}
         <nav aria-label="Điều hướng phân hệ nhân viên" className="flex-1 overflow-y-auto px-3 space-y-4">
           {groups.map((grp, gIdx) => (
             <div key={grp.title ?? gIdx} className="space-y-1">
               {grp.title ? (
-                <div className="px-2.5 pt-1 text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
+                <div
+                  className={`px-2.5 pt-1 text-[11px] font-semibold uppercase tracking-wider ${
+                    sidebarBackgroundUrl ? 'text-on-surface/80' : 'text-on-surface-variant'
+                  }`}
+                >
                   {grp.title}
                 </div>
               ) : null}
@@ -158,7 +155,9 @@ export const StaffLayout: React.FC = () => {
                     `flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm transition-colors ${
                       isActive
                         ? 'bg-primary-container text-on-primary-container font-semibold shadow-sm'
-                        : 'text-on-surface-variant font-medium hover:bg-surface-container hover:text-on-surface'
+                        : sidebarBackgroundUrl
+                          ? 'text-on-surface font-medium hover:bg-white/60'
+                          : 'text-on-surface-variant font-medium hover:bg-surface-container hover:text-on-surface'
                     }`
                   }
                 >
@@ -170,25 +169,25 @@ export const StaffLayout: React.FC = () => {
           ))}
         </nav>
       </div>
-
-      {/* Bottom HIS metadata box */}
-      <div className="px-4 pt-3 shrink-0">
-        <div className="rounded-xl bg-surface-container/80 p-3 text-xs text-on-surface-variant space-y-1">
-          <div className="flex items-center gap-1.5 font-semibold text-primary">
-            <span className="material-symbols-outlined text-[16px]">dns</span>
-            <span>Mạng Nội Bộ Bệnh Viện</span>
-          </div>
-          <p className="leading-snug">Chỉ truy cập từ mạng LAN / Wi-Fi phòng khám (NET-06).</p>
-        </div>
-      </div>
     </div>
   );
 
+  const sidebarStyle: React.CSSProperties | undefined = sidebarBackgroundUrl
+    ? {
+        backgroundImage: `url(${sidebarBackgroundUrl})`,
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+        backgroundRepeat: 'no-repeat',
+      }
+    : undefined;
+
   return (
-    <StaffRealtimeContext.Provider value={rtStatus}>
       <div className="min-h-screen bg-surface font-body-md text-on-surface flex">
         {/* Desktop Fixed Sidebar */}
-        <aside className="hidden lg:flex lg:fixed lg:left-0 lg:top-0 lg:h-screen lg:w-72 bg-surface-container-low z-40 flex-col shadow-[1px_0_8px_rgba(0,0,0,0.04)]">
+        <aside
+          style={sidebarStyle}
+          className="hidden lg:flex lg:fixed lg:left-0 lg:top-0 lg:h-screen lg:w-72 bg-surface-container-low z-40 flex-col shadow-[1px_0_8px_rgba(0,0,0,0.04)]"
+        >
           {sidebarContent}
         </aside>
 
@@ -196,7 +195,10 @@ export const StaffLayout: React.FC = () => {
         {sidebarOpen ? (
           <div className="lg:hidden fixed inset-0 z-50 flex">
             <div className="fixed inset-0 bg-black/35" onClick={() => setSidebarOpen(false)} aria-hidden="true" />
-            <aside className="relative w-72 max-w-[85vw] bg-surface-container-low h-full z-10 shadow-2xl">
+            <aside
+              style={sidebarStyle}
+              className="relative w-72 max-w-[85vw] bg-surface-container-low h-full z-10 shadow-2xl"
+            >
               {sidebarContent}
             </aside>
           </div>
@@ -219,23 +221,6 @@ export const StaffLayout: React.FC = () => {
               <div className="hidden sm:inline-flex items-center gap-1.5 bg-surface-container-high px-3 py-1.5 rounded-lg text-xs font-medium text-on-surface">
                 <span className="material-symbols-outlined text-primary text-[16px]">room</span>
                 <span>Khu vận hành: {roleDisplay}</span>
-              </div>
-
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container text-xs text-on-surface-variant">
-                <Radio
-                  className={`h-3.5 w-3.5 shrink-0 ${
-                    rtStatus === 'connected' ? 'text-primary' : 'text-[#9a5b00]'
-                  }`}
-                  aria-hidden="true"
-                />
-                <span className="hidden md:inline">SignalR:</span>
-                <strong className="font-semibold text-on-surface">
-                  {rtStatus === 'connected'
-                    ? 'Đã kết nối realtime'
-                    : rtStatus === 'reconnecting'
-                      ? 'Đang kết nối lại...'
-                      : 'Mất kết nối realtime'}
-                </strong>
               </div>
             </div>
 
@@ -270,6 +255,5 @@ export const StaffLayout: React.FC = () => {
           </main>
         </div>
       </div>
-    </StaffRealtimeContext.Provider>
   );
 };

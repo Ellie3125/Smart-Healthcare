@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from "react";
+import React, { useContext, useEffect, useState } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
 import { apiClient } from "../../api/client";
 import {
   RoomAccountDto,
@@ -7,6 +8,7 @@ import {
 } from "../../types/admin";
 
 export const RoomsTab: React.FC = () => {
+  const queryClient = useContext(QueryClientContext);
   const [rooms, setRooms] = useState<RoomAdminDto[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [roomTypeFilter, setRoomTypeFilter] = useState("");
@@ -114,6 +116,10 @@ export const RoomsTab: React.FC = () => {
         );
       }
       setShowRoomModal(false);
+      queryClient?.invalidateQueries({ queryKey: ["admin", "rooms"] });
+      queryClient?.invalidateQueries({ queryKey: ["admin", "stations"] });
+      queryClient?.invalidateQueries({ queryKey: ["admin", "cls-services"] });
+      queryClient?.invalidateQueries({ queryKey: ["staff", "doctor-cls-services"] });
       fetchRooms();
     } catch (err: unknown) {
       const errorObj = err as { response?: { data?: { detail?: string } } };
@@ -144,6 +150,10 @@ export const RoomsTab: React.FC = () => {
       setSuccessMsg(
         `Đã ${nextStatus ? "mở lại" : "tạm dừng"} phòng ${r.roomNumber}.`,
       );
+      queryClient?.invalidateQueries({ queryKey: ["admin", "rooms"] });
+      queryClient?.invalidateQueries({ queryKey: ["admin", "stations"] });
+      queryClient?.invalidateQueries({ queryKey: ["admin", "cls-services"] });
+      queryClient?.invalidateQueries({ queryKey: ["staff", "doctor-cls-services"] });
       fetchRooms();
     } catch {
       setErrorMsg("Không thể cập nhật trạng thái phòng.");
