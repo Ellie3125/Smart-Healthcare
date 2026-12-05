@@ -27,11 +27,16 @@ namespace Scheduling.Infrastructure;
 public static class DependencyInjection
 {
     public static IServiceCollection AddSchedulingInfrastructure(this IServiceCollection services, string connectionString) =>
-        services.AddDbContext<SchedulingDbContext>(options => options.UseSqlServer(connectionString,
+        services.AddMemoryCache()
+            .AddDbContext<SchedulingDbContext>(options => options.UseSqlServer(connectionString,
             sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", SchedulingDbContext.Schema)))
             // Catalog chỉ được resolve ở Api có Identity; Worker cũng dùng AddSchedulingInfrastructure.
+            .AddSingleton<Scheduling.Infrastructure.MedicalServiceAdmin.MedicalServiceCatalogCacheInvalidator>()
             .AddScoped<Scheduling.Application.MedicalServiceAdmin.IMedicalServiceCatalog>(provider =>
-                ActivatorUtilities.CreateInstance<Scheduling.Infrastructure.MedicalServiceAdmin.SqlMedicalServiceCatalog>(provider))
+                new Scheduling.Infrastructure.MedicalServiceAdmin.CachedMedicalServiceCatalog(
+                    ActivatorUtilities.CreateInstance<Scheduling.Infrastructure.MedicalServiceAdmin.SqlMedicalServiceCatalog>(provider),
+                    provider.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>(),
+                    provider.GetRequiredService<Scheduling.Infrastructure.MedicalServiceAdmin.MedicalServiceCatalogCacheInvalidator>()))
             .AddScoped<Scheduling.Application.SessionAdministration.ISessionAdministration>(provider =>
                 ActivatorUtilities.CreateInstance<Scheduling.Infrastructure.SessionAdministration.SqlSessionAdministration>(provider))
             .AddScoped<IDoctorDayStore, SqlDoctorDayStore>()
