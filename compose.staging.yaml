@@ -9,6 +9,23 @@
 
 services:
   api:
+    # Cùng probe HTTP + DB như Dev; dùng bash có sẵn trong image ASP.NET, không cần sửa Dockerfile.
+    healthcheck:
+      test:
+        - CMD
+        - /bin/bash
+        - -ec
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/8080;
+          printf 'GET /api/scheduling/public/display?roomId=00000000-0000-0000-0000-000000000001 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3;
+          IFS= read -r status <&3;
+          [[ "$$status" == *" 200 "* ]]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    deploy:
+      replicas: 2
     environment:
       # Chỉ tin X-Forwarded-For từ mạng backend (nơi nginx đứng); xem TrustedProxyForwarding.cs.
       ForwardedHeaders__KnownNetworks__0: ${BACKEND_SUBNET:?Thiếu BACKEND_SUBNET}
