@@ -9,6 +9,5 @@
     <ProjectReference Include="..\..\src\Modules\IdentityPatients\IdentityPatients.Infrastructure\IdentityPatients.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Modules\Scheduling\Scheduling.Api\Scheduling.Api.csproj" />
     <ProjectReference Include="..\..\src\Modules\Scheduling\Scheduling.Application\Scheduling.Application.csproj" />
-    <ProjectReference Include="..\..\src\Modules\Scheduling\Scheduling.Infrastructure\Scheduling.Infrastructure.csproj" />
   </ItemGroup>
 </Project>
