@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
+import { QueryClientContext } from '@tanstack/react-query';
 import { UserProfile, LoginResponse } from '../types/auth';
 import { apiClient } from '../api/client';
 
@@ -14,6 +15,7 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const queryClient = useContext(QueryClientContext);
   const [user, setUser] = useState<UserProfile | null>(() => {
     const saved = localStorage.getItem('patient_user');
     return saved ? JSON.parse(saved) : null;
@@ -64,6 +66,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(null);
     localStorage.removeItem('patient_token');
     localStorage.removeItem('patient_user');
+    queryClient?.clear();
   };
 
   return (

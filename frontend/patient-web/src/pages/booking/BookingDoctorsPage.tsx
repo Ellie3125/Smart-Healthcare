@@ -20,6 +20,7 @@ import {
 } from '../../shared/ui';
 import { extractPatientError } from '../../shared/lib/errors';
 import { getVNDateISO } from '../../shared/lib/datetime';
+import { CATALOG_CACHE_OPTIONS } from '../../shared/api/cacheTimes';
 
 export const BookingDoctorsPage: React.FC = () => {
   const [serviceDate, setServiceDate] = useState<string>(getVNDateISO());
@@ -30,11 +31,13 @@ export const BookingDoctorsPage: React.FC = () => {
   const specialtiesQuery = useQuery({
     queryKey: ['patient', 'specialties'],
     queryFn: () => bookingApi.listSpecialties(),
+    ...CATALOG_CACHE_OPTIONS.CATALOG_STATIC,
   });
 
   const ranksQuery = useQuery({
     queryKey: ['patient', 'doctor-ranks'],
     queryFn: () => bookingApi.listDoctorRanks(),
+    ...CATALOG_CACHE_OPTIONS.CATALOG_STATIC,
   });
 
   const recoverableQuery = useQuery({
@@ -43,7 +46,8 @@ export const BookingDoctorsPage: React.FC = () => {
   });
 
   const doctorsQuery = useQuery({
-    queryKey: ['patient', 'doctors', { serviceDate, specialtyId, doctorRankId, page }],
+    // Response chứa availableSlots (số chỗ còn lại) nên giữ staleTime = 0, không cache.
+    queryKey: ['patient', 'doctors', { serviceDate, specialtyId, doctorRankId, page, pageSize: 12 }],
     queryFn: () =>
       bookingApi.searchDoctors({
         serviceDate,
