@@ -16,6 +16,7 @@ import {
   useToast,
 } from '../../shared/ui';
 import { extractFriendlyError } from '../../shared/lib/errors';
+import { CATALOG_CACHE_OPTIONS } from '../../shared/api/cacheTimes';
 
 export const MedicalServicesPage: React.FC = () => {
   const queryClient = useQueryClient();
@@ -25,11 +26,16 @@ export const MedicalServicesPage: React.FC = () => {
   const [name, setName] = useState('');
   const [category, setCategory] = useState('Laboratory');
   const [roomId, setRoomId] = useState('');
-  const roomsQuery = useQuery({ queryKey: ['admin', 'rooms'], queryFn: () => adminOpsApi.listRooms() });
+  const roomsQuery = useQuery({
+    queryKey: ['admin', 'rooms'],
+    queryFn: () => adminOpsApi.listRooms(),
+    ...CATALOG_CACHE_OPTIONS.CATALOG,
+  });
 
   const query = useQuery({
-    queryKey: ['admin', 'cls-services'],
+    queryKey: ['admin', 'cls-services', { pageSize: 100 }],
     queryFn: () => adminOpsApi.listMedicalServices(),
+    ...CATALOG_CACHE_OPTIONS.CATALOG,
   });
 
   const saveMutation = useMutation({
@@ -46,6 +52,7 @@ export const MedicalServicesPage: React.FC = () => {
       setCode('');
       setName('');
       queryClient.invalidateQueries({ queryKey: ['admin', 'cls-services'] });
+      queryClient.invalidateQueries({ queryKey: ['staff', 'doctor-cls-services'] });
     },
     onError: (err) => pushToast(extractFriendlyError(err).message, 'danger'),
   });

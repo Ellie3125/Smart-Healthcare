@@ -29,7 +29,8 @@ export const WalkInRegisterPage: React.FC = () => {
 
   const today = getVNDateISO();
   const doctorsQuery = useQuery({
-    queryKey: ['reception', 'walkin-doctors', today],
+    // Response chứa availableSlots (số chỗ còn lại) nên giữ staleTime = 0, không cache.
+    queryKey: ['reception', 'walkin-doctors', { serviceDate: today, pageSize: 50 }],
     queryFn: () => receptionApi.listWalkInDoctors(today),
   });
 

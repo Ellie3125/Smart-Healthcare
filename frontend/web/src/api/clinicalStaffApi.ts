@@ -1,6 +1,8 @@
+import { queryOptions } from '@tanstack/react-query';
 import { apiDownloadBlob, apiGet, apiPost, apiPut } from '../shared/lib/http';
 import { ApiHttpError } from '../shared/lib/errors';
 import { createIdempotencyKey } from '../shared/lib/idempotency';
+import { CATALOG_CACHE_OPTIONS } from '../shared/api/cacheTimes';
 import type {
   ClsRoomQueueItem,
   ClsRoomResultDraftDto,
@@ -519,3 +521,10 @@ export const clinicalStaffApi = {
       { idempotencyKey },
     ),
 };
+
+export const drugCatalogQueryOptions = (q: string) =>
+  queryOptions({
+    queryKey: ['staff', 'drug-catalog', { q }],
+    queryFn: () => clinicalStaffApi.searchDrugs(q),
+    ...CATALOG_CACHE_OPTIONS.CATALOG,
+  });

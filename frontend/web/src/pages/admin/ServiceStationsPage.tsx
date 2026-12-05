@@ -17,6 +17,7 @@ import {
   useToast,
 } from '../../shared/ui';
 import { extractFriendlyError } from '../../shared/lib/errors';
+import { CATALOG_CACHE_OPTIONS } from '../../shared/api/cacheTimes';
 
 /**
  * AD03 bổ sung: Quản lý Quầy tiếp đón / Thu ngân / Sinh hiệu / Màn sảnh (ServiceStation).
@@ -28,11 +29,16 @@ export const ServiceStationsPage: React.FC = () => {
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [roomId, setRoomId] = useState('');
-  const roomsQuery = useQuery({ queryKey: ['admin', 'rooms'], queryFn: () => adminOpsApi.listRooms() });
+  const roomsQuery = useQuery({
+    queryKey: ['admin', 'rooms'],
+    queryFn: () => adminOpsApi.listRooms(),
+    ...CATALOG_CACHE_OPTIONS.CATALOG,
+  });
 
   const query = useQuery({
-    queryKey: ['admin', 'stations'],
+    queryKey: ['admin', 'stations', { pageSize: 100 }],
     queryFn: () => adminOpsApi.listStations(),
+    ...CATALOG_CACHE_OPTIONS.CATALOG,
   });
 
   const saveMutation = useMutation({
