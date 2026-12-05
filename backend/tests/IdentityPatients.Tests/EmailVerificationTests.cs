@@ -34,6 +34,35 @@ public sealed class EmailVerificationTests
         }
     }
 
+    // Test host bọc cả test trong transaction, nên đo "đang trong unit of work" thay cho CurrentTransaction.
+    private sealed class TrackingUnitOfWork(IUnitOfWork inner) : IUnitOfWork
+    {
+        public bool Inside { get; private set; }
+        public Task ExecuteAsync(Func<CancellationToken, Task> work, CancellationToken ct) =>
+            ExecuteAsync<bool>(async t => { await work(t); return true; }, ct);
+        public async Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct)
+        {
+            Inside = true;
+            try { return await inner.ExecuteAsync(work, ct); }
+            finally { Inside = false; }
+        }
+    }
+
+    private sealed class TransactionProbeSender(TrackingUnitOfWork uow) : IEmailSender
+    {
+        public List<bool> SentInsideTransaction { get; } = [];
+        public Task SendAsync(EmailMessage message, CancellationToken ct)
+        {
+            SentInsideTransaction.Add(uow.Inside);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class FailingSender : IEmailSender
+    {
+        public Task SendAsync(EmailMessage message, CancellationToken ct) => throw new InvalidOperationException("SMTP down");
+    }
+
     private sealed class FakeTokens : ITokenService
     {
         public string GenerateAccessToken(AppUser user, string role, string channel, Guid? doctorId = null, Guid? roomId = null) => "jwt";
@@ -83,6 +112,27 @@ public sealed class EmailVerificationTests
         Assert.True(await host.Context.AppUsers.AnyAsync(u => u.Id == stored.AppUserId && u.EmailConfirmed, ct));
         Assert.Equal("jwt", (await auth.LoginPatientAsync(login, ct)).Response!.AccessToken);
         Assert.Equal("InvalidOrExpiredVerificationToken", (await auth.VerifyEmailAsync(raw, ct)).ErrorCode);
+    }
+
+    [Fact]
+    public async Task Email_is_sent_outside_the_db_transaction_and_a_failed_send_is_retried()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await IdentityTestHost.OpenAsync();
+        var clock = new Clock();
+        var e = new EmailVerificationRequestedEvent(Guid.NewGuid(), clock.Now, "smtp@example.com", "smtp",
+            "https://patient.example/verify?token=abc", clock.Now.AddHours(24));
+        var processed = host.Get<IProcessedEventStore>();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            new EmailVerificationRequestedHandler(host.Get<IUnitOfWork>(), processed, clock, new FailingSender()).HandleAsync(e, ct));
+        Assert.False(await processed.IsProcessedAsync(e.EventId, nameof(EmailVerificationRequestedHandler), ct));
+
+        var uow = new TrackingUnitOfWork(host.Get<IUnitOfWork>());
+        var sender = new TransactionProbeSender(uow);
+        await new EmailVerificationRequestedHandler(uow, processed, clock, sender).HandleAsync(e, ct);
+        Assert.False(Assert.Single(sender.SentInsideTransaction));
+        Assert.True(await processed.IsProcessedAsync(e.EventId, nameof(EmailVerificationRequestedHandler), ct));
     }
 
     [Fact]
