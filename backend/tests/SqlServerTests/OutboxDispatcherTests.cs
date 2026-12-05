@@ -39,6 +39,108 @@ public sealed class OutboxDispatcherTests
     private static readonly DateOnly ServiceDate = new(2099, 2, 20);
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    [Theory]
+    [InlineData(1, 60)]
+    [InlineData(2, 120)]
+    [InlineData(10, 30720)]
+    [InlineData(11, 30720)]
+    public async Task Failed_messages_with_the_same_timestamp_retry_at_different_times_within_the_jitter_window(int retryCount, int baseDelay)
+    {
+        var clock = new ProbeClock(DateTime.UtcNow);
+        var failedAt = clock.UtcNow;
+        var probe = new Probe();
+        await using var services = ProbeServices(probe, new OutboxOptions { RetryDelaySeconds = 60, MaxAttempts = 20 }, clock);
+        // SQL Server CHECKSUM: 60 và 59, cho hai biên jitter 0 và 59 giây.
+        var first = Guid.Parse("00000000-0000-0000-0000-00000000003c");
+        var last = Guid.Parse("00000000-0000-0000-0000-00000000003b");
+        try
+        {
+            await InsertProbeAsync(eventId: first);
+            await InsertProbeAsync(eventId: last);
+            probe.Failures[first] = probe.Failures[last] = 1;
+            await DispatchAsync(services);
+            Assert.Equal(("Pending", 1), await ReadAsync(first));
+            Assert.Equal(("Pending", 1), await ReadAsync(last));
+            await ExecAsync($"UPDATE shared.OutboxMessage SET RetryCount = {retryCount} WHERE Id IN ('{first}', '{last}')");
+
+            clock.UtcNow = failedAt.AddSeconds(baseDelay).AddTicks(-1);
+            await DispatchAsync(services);
+            Assert.Equal(1, probe.Calls[first]);
+            Assert.Equal(1, probe.Calls[last]);
+
+            clock.UtcNow = failedAt.AddSeconds(baseDelay);
+            await DispatchAsync(services);
+            Assert.Equal(("Published", retryCount), await ReadAsync(first));
+            Assert.Equal(("Pending", retryCount), await ReadAsync(last));
+
+            clock.UtcNow = failedAt.AddSeconds(baseDelay + 59).AddTicks(-1);
+            await DispatchAsync(services);
+            Assert.Equal(1, probe.Calls[last]);
+
+            clock.UtcNow = failedAt.AddSeconds(baseDelay + 59);
+            await DispatchAsync(services);
+            Assert.Equal(("Published", retryCount), await ReadAsync(last));
+            Assert.Equal(2, probe.Calls[last]);
+        }
+        finally
+        {
+            await DeleteAsync(first, last);
+        }
+    }
+
+    [Fact]
+    public async Task Publishing_an_event_without_a_worker_registration_is_rejected_without_writing_outbox()
+    {
+        await using var services = ProbeServices(new Probe(), new OutboxOptions());
+        await using var scope = services.CreateAsyncScope();
+        var publisher = scope.ServiceProvider.GetRequiredService<IIntegrationEventPublisher>();
+        var e = new EncounterOpened(Guid.CreateVersion7(), DateTime.UtcNow, null);
+        try
+        {
+            await Assert.ThrowsAsync<ArgumentException>(() => scope.ServiceProvider.GetRequiredService<IUnitOfWork>()
+                .ExecuteAsync(t => publisher.PublishAsync(e, Guid.NewGuid(), t), Ct));
+            Assert.Equal(0, await CountAsync($"SELECT COUNT(*) FROM shared.OutboxMessage WHERE Id = '{e.EventId}'"));
+        }
+        finally
+        {
+            await DeleteAsync(e.EventId);
+        }
+    }
+
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(60, 68)]
+    [InlineData(86400, 98048)]
+    public async Task Jitter_handles_the_minimum_checksum_without_overflow(int delay, int dueAfterSeconds)
+    {
+        var clock = new ProbeClock(DateTime.UtcNow);
+        var failedAt = clock.UtcNow;
+        var probe = new Probe();
+        await using var services = ProbeServices(probe, new OutboxOptions { RetryDelaySeconds = delay }, clock);
+        // SQL Server CHECKSUM = int.MinValue; ABS phải được tính bằng bigint.
+        var id = Guid.Parse("00000000-0000-0000-0080-000000000000");
+        try
+        {
+            await InsertProbeAsync(eventId: id);
+            probe.Failures[id] = 1;
+            await DispatchAsync(services);
+            Assert.Equal(("Pending", 1), await ReadAsync(id));
+
+            clock.UtcNow = failedAt.AddSeconds(dueAfterSeconds).AddTicks(-1);
+            await DispatchAsync(services);
+            Assert.Equal(1, probe.Calls[id]);
+
+            clock.UtcNow = failedAt.AddSeconds(dueAfterSeconds);
+            await DispatchAsync(services);
+            Assert.Equal(("Published", 1), await ReadAsync(id));
+            Assert.Equal(2, probe.Calls[id]);
+        }
+        finally
+        {
+            await DeleteAsync(id);
+        }
+    }
+
     [Fact]
     public async Task Transient_failure_is_retried_after_backoff()
     {
@@ -54,7 +156,7 @@ public sealed class OutboxDispatcherTests
             await DispatchAsync(services); // chưa hết backoff 1 giờ theo giờ DB
             Assert.Equal(1, probe.Calls[id]);
 
-            await ExecAsync($"UPDATE shared.OutboxMessage SET ProcessedAtUtc = DATEADD(SECOND, -3601, SYSUTCDATETIME()) WHERE Id = '{id}'");
+            await ExecAsync($"UPDATE shared.OutboxMessage SET ProcessedAtUtc = DATEADD(SECOND, -7200, SYSUTCDATETIME()) WHERE Id = '{id}'");
             await DispatchAsync(services);
             Assert.Equal(("Published", 1), await ReadAsync(id));
             Assert.Equal(2, probe.Calls[id]);
@@ -184,6 +286,17 @@ public sealed class OutboxDispatcherTests
         public TimeSpan Delay { get; init; }
     }
 
+    private sealed class ProbeClock(DateTime now) : IDbClock
+    {
+        public DateTime UtcNow { get; set; } = now;
+        public Task<DateTime> GetUtcNowAsync(CancellationToken ct) => Task.FromResult(UtcNow);
+    }
+
+    private sealed record EncounterOpened(Guid EventId, DateTime OccurredAtUtc, Guid? OperationId) : IIntegrationEvent
+    {
+        public int Version => 1;
+    }
+
     private sealed class ProbeHandler(Probe probe) : IIntegrationEventHandler<ResultPublished>
     {
         public async Task HandleAsync(ResultPublished e, CancellationToken ct)
@@ -195,14 +308,18 @@ public sealed class OutboxDispatcherTests
         }
     }
 
-    private static ServiceProvider ProbeServices(Probe probe, OutboxOptions options) =>
-        new ServiceCollection()
+    private static ServiceProvider ProbeServices(Probe probe, OutboxOptions options, IDbClock? clock = null)
+    {
+        var services = new ServiceCollection()
             .AddSharedInfrastructure(TestDatabase.RequiredConnectionString())
             .AddOutboxDispatcher(options)
             .AddOutboxEvent<ResultPublished>()
             .AddSingleton(probe)
-            .AddScoped<IIntegrationEventHandler<ResultPublished>, ProbeHandler>()
-            .BuildServiceProvider(validateScopes: true);
+            .AddScoped<IIntegrationEventHandler<ResultPublished>, ProbeHandler>();
+        if (clock is not null)
+            services.AddSingleton(clock);
+        return services.BuildServiceProvider(validateScopes: true);
+    }
 
     private static async Task DispatchAsync(ServiceProvider services)
     {
@@ -210,9 +327,9 @@ public sealed class OutboxDispatcherTests
         await scope.ServiceProvider.GetRequiredService<OutboxDispatcher>().DispatchPendingAsync(Ct);
     }
 
-    private static async Task<Guid> InsertProbeAsync(string status = "Pending", int? processedSecondsAgo = null)
+    private static async Task<Guid> InsertProbeAsync(string status = "Pending", int? processedSecondsAgo = null, Guid? eventId = null)
     {
-        var id = Guid.CreateVersion7();
+        var id = eventId ?? Guid.CreateVersion7();
         var payload = JsonSerializer.Serialize(new ResultPublished(id, DateTime.UtcNow, null));
         var processed = processedSecondsAgo is { } s ? $"DATEADD(SECOND, -{s}, SYSUTCDATETIME())" : "NULL";
         await ExecAsync($"""

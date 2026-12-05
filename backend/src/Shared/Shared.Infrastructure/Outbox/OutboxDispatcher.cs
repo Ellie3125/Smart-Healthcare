@@ -19,7 +19,7 @@ public sealed class OutboxOptions
     /// <summary>Số lần thử tối đa (kể cả lần đầu); lần thử thất bại thứ MaxAttempts chuyển DeadLetter.</summary>
     public int MaxAttempts { get; set; } = 5;
 
-    /// <summary>Lần thử lại thứ n chờ RetryDelaySeconds × 2^(n−1) giây, tính theo giờ DB.</summary>
+    /// <summary>Lần thử lại thứ n chờ RetryDelaySeconds × 2^(min(n,10)−1) giây cộng jitter theo Id trong [0, RetryDelaySeconds), tính theo giờ DB.</summary>
     public int RetryDelaySeconds { get; set; } = 30;
 
     /// <summary>Bản ghi Processing quá lâu (worker chết giữa chừng) được nhận lại và tính là một lần thử.</summary>
@@ -92,7 +92,8 @@ public sealed class OutboxDispatcher(IServiceScopeFactory scopes, IEnumerable<Ou
                 FROM shared.OutboxMessage WITH (UPDLOCK, READPAST, ROWLOCK)
                 WHERE EventType IN ({types})
                   AND ((Status = N'Pending' AND (RetryCount = 0 OR ProcessedAtUtc IS NULL
-                        OR DATEADD(SECOND, @delay * POWER(2, IIF(RetryCount > 10, 10, RetryCount) - 1), ProcessedAtUtc) <= @now))
+                        OR DATEADD(SECOND, @delay * POWER(2, IIF(RetryCount > 10, 10, RetryCount) - 1)
+                            + COALESCE(ABS(CONVERT(bigint, CHECKSUM(Id))) % NULLIF(@delay, 0), 0), ProcessedAtUtc) <= @now))
                     OR (Status = N'Processing' AND ProcessedAtUtc <= DATEADD(SECOND, -@lease, @now)))
                 ORDER BY CreatedAtUtc, Id)
             UPDATE due
