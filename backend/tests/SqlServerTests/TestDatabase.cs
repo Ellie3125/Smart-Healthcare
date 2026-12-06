@@ -13,6 +13,8 @@ public sealed class TestDatabase : IAsyncDisposable
     public const string DatabaseName = "SmartHealthcare_Test";
     public const string ClaudeDatabaseName = "SmartHealthcare_Test_Claude";
     public const string CodexDatabaseName = "SmartHealthcare_Test_Codex";
+    // Giai đoạn 2 (QA-06): DB trong SQL container của stack tạm, tạo mới mỗi lần chạy nên không cần reset.
+    public const string DockerDatabaseName = "SmartHealthcare_Test_Docker";
     public const string DatabaseOverrideVariable = "SMARTHEALTHCARE_TEST_DB";
     public const int CheckViolation = 547;
     public const int UniqueIndexViolation = 2601;
@@ -49,8 +51,8 @@ public sealed class TestDatabase : IAsyncDisposable
     public static void EnsureTestDatabase(string name)
     {
         // Chặn chạy nhầm lên DB khác, nhất là DB SmartHealthcare.
-        if (name is not (DatabaseName or ClaudeDatabaseName or CodexDatabaseName))
-            throw new InvalidOperationException($"Chỉ được chạy SQL test trên {DatabaseName}, {ClaudeDatabaseName} hoặc {CodexDatabaseName}.");
+        if (name is not (DatabaseName or ClaudeDatabaseName or CodexDatabaseName or DockerDatabaseName))
+            throw new InvalidOperationException($"Chỉ được chạy SQL test trên {DatabaseName}, {ClaudeDatabaseName}, {CodexDatabaseName} hoặc {DockerDatabaseName}.");
     }
 
     private static string? PrepareConnectionString()

@@ -8,6 +8,7 @@ public sealed class TestDatabaseGuardTests
     [InlineData("SmartHealthcare_Test")]
     [InlineData("SmartHealthcare_Test_Claude")]
     [InlineData("SmartHealthcare_Test_Codex")]
+    [InlineData("SmartHealthcare_Test_Docker")]
     public void Accepts_only_the_authorized_test_databases(string name) => TestDatabase.EnsureTestDatabase(name);
 
     [Theory]
@@ -31,5 +32,6 @@ public sealed class TestDatabaseGuardTests
     [InlineData("SmartHealthcare_Test", false)]
     [InlineData("SmartHealthcare_Test_Claude", true)]
     [InlineData("SmartHealthcare_Test_Codex", true)]
+    [InlineData("SmartHealthcare_Test_Docker", false)]
     public void Only_agent_databases_are_reset(string name, bool resets) => Assert.Equal(resets, TestDatabase.ResetsOnEachRun(name));
 }
