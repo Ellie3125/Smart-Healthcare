@@ -26,6 +26,7 @@ using Xunit;
 
 namespace IdentityPatients.Tests;
 
+[Collection(IdentityDatabaseCollection.Name)]
 public sealed class PatientRegistrationAndProfileTests
 {
     private const string ValidPhone = "0912345678";
