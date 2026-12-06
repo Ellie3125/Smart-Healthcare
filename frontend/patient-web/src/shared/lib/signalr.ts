@@ -9,6 +9,7 @@ export function createPatientRealtimeConnection(
   events: string[],
   handlers: {
     onStatusChange?: (status: PatientSignalRStatus) => void;
+    onReconnected?: () => void;
     onEvent: (eventName: string, payload: unknown) => void;
   },
 ): { start: () => Promise<void>; stop: () => Promise<void> } {
@@ -39,7 +40,10 @@ export function createPatientRealtimeConnection(
           conn?.on(eventName, (payload: unknown) => handlers.onEvent(eventName, payload));
         });
         conn.onreconnecting(() => handlers.onStatusChange?.('reconnecting'));
-        conn.onreconnected(() => handlers.onStatusChange?.('connected'));
+        conn.onreconnected(() => {
+          handlers.onStatusChange?.('connected');
+          handlers.onReconnected?.();
+        });
         conn.onclose(() => handlers.onStatusChange?.('disconnected'));
 
         await conn.start();
@@ -64,11 +68,18 @@ export function createPatientRealtimeConnection(
 }
 
 /** Nghe sự kiện /hubs/patient trong vòng đời một trang; handler mới nhất luôn được gọi, không kết nối lại khi render. */
-export function usePatientHubEvent(eventName: string, onEvent: (payload: unknown) => void): void {
+export function usePatientHubEvent(
+  eventName: string,
+  onEvent: (payload: unknown) => void,
+  onReconnected?: () => void,
+): void {
   const handlerRef = useRef(onEvent);
   handlerRef.current = onEvent;
+  const reconnectRef = useRef(onReconnected);
+  reconnectRef.current = onReconnected;
   useEffect(() => {
     const conn = createPatientRealtimeConnection('/hubs/patient', () => localStorage.getItem('patient_token'), [eventName], {
+      onReconnected: () => reconnectRef.current?.(),
       onEvent: (_name, payload) => handlerRef.current(payload),
     });
     conn.start();

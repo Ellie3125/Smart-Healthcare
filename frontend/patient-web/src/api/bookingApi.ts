@@ -239,17 +239,39 @@ export const bookingApi = {
     };
   },
 
-  // TODO: nối contract thật recovery BookingAttempt đang dang dở
-  listRecoverableAttempts: () =>
-    patientGet<BookingAttemptDetail[]>('/api/scheduling/patient/booking-attempts/recoverable'),
+  // `docs/api/scheduling.md` §4.7: khôi phục tiến trình đặt lịch đang dang dở
+  listRecoverableAttempts: async (): Promise<BookingAttemptDetail[]> => {
+    const res = await patientGet<BookingAttemptDetail[] | { items: BookingAttemptDetail[] }>(
+      '/api/scheduling/patient/booking-attempts/recoverable',
+    );
+    return Array.isArray(res) ? res : (res?.items ?? []);
+  },
 
   // `docs/api/scheduling.md` §4.7. Backend chỉ phân trang, lọc trạng thái làm phía web trong trang đã tải.
   listMyAppointments: async (params?: { status?: string; page?: number; pageSize?: number }) => {
-    const res = await patientGet<{ items: ApiAppointment[]; hasMore: boolean }>('/api/scheduling/patient/appointments', {
-      params: { page: params?.page, pageSize: params?.pageSize },
-    });
-    const items = res.items.map(toAppointmentItem);
+    const [res, profiles] = await Promise.all([
+      patientGet<{ items: ApiAppointment[]; hasMore: boolean }>('/api/scheduling/patient/appointments', {
+        params: { page: params?.page, pageSize: params?.pageSize },
+      }),
+      patientGet<{ patientId?: string; id?: string; fullName: string }[]>('/api/patient/profiles').catch(() => []),
+    ]);
+    const nameMap = new Map(profiles.map((p) => [p.patientId ?? p.id ?? '', p.fullName]));
+    const items = res.items.map((x) => ({
+      ...toAppointmentItem(x),
+      patientName: nameMap.get(x.patientId) ?? '',
+    }));
     return { items: params?.status ? items.filter((a) => a.status === params.status) : items, hasMore: res.hasMore };
+  },
+
+  getAppointmentItem: async (appointmentId: string): Promise<PatientAppointmentItem> => {
+    const [a, profiles] = await Promise.all([
+      getAppointment(appointmentId),
+      patientGet<{ patientId?: string; id?: string; fullName: string }[]>('/api/patient/profiles').catch(() => []),
+    ]);
+    return {
+      ...toAppointmentItem(a),
+      patientName: profiles.find((p) => (p.patientId ?? p.id) === a.patientId)?.fullName ?? '',
+    };
   },
 
   // Không có route vé riêng (scheduling.md v0.12): mã QR là appointmentNumber; tên người khám lấy từ hồ sơ của tài khoản.
@@ -335,6 +357,28 @@ export const bookingApi = {
     return { appointmentId, refundAmount: res.refundAmount ?? 0, operationId: res.operationId ?? undefined };
   },
 
-  // TODO: nối contract thật TV01 màn công khai không chứa PII
-  getPublicDisplayBoard: () => patientGet<PublicDisplayBoardDto>('/api/scheduling/public/display'),
+  // TV01 màn gọi số công khai (`docs/api/scheduling.md` §4.6): không chứa PII, chỉ số vé của phòng.
+  getPublicDisplayBoard: async (roomId?: string, roomLabel?: string): Promise<PublicDisplayBoardDto> => {
+    const res = await patientGet<
+      | PublicDisplayBoardDto
+      | { tickets: { ticketNumber: string; sequenceNumber: number; displayNumber?: string | null }[] }
+    >('/api/scheduling/public/display', { params: roomId ? { roomId } : undefined });
+    if ('rooms' in res) return res;
+    const numbers = res.tickets.map((t) => t.displayNumber || t.ticketNumber);
+    const codePrefix = numbers[0]?.includes('-') ? numbers[0].split('-')[0] : 'PHÒNG';
+    return {
+      hospitalName: 'Smart Healthcare',
+      generatedAt: new Date().toISOString(),
+      rooms: [
+        {
+          roomCode: codePrefix,
+          roomName: roomLabel || `Bảng gọi số phòng ${codePrefix}`,
+          stationType: 'Clinic',
+          currentTicketNumber: numbers[0] ?? null,
+          waitingTicketNumbers: numbers.slice(1),
+          updatedAt: new Date().toISOString(),
+        },
+      ],
+    };
+  },
 };

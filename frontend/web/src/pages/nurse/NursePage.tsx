@@ -106,16 +106,33 @@ export const NursePage: React.FC = () => {
     return (w / (h * h)).toFixed(1);
   }, [form]);
 
-  if (query.isLoading || !form) {
+  if (!encounterId) {
     return (
-      <Card title="Đo sinh hiệu điều dưỡng">
-        <Skeleton rows={5} />
+      <Card title="Đo sinh hiệu điều dưỡng (NU02)">
+        <div className="space-y-4 py-2">
+          <p className="text-sm text-on-surface-variant">
+            Chưa chọn lượt khám để nhập sinh hiệu. Vui lòng chọn bệnh nhân từ danh sách hàng chờ điều dưỡng.
+          </p>
+          <Link to="/nurse/queue" className="inline-block">
+            <Button variant="primary" leftIcon={<ClipboardList className="h-4 w-4" />}>
+              Mở hàng chờ đo sinh hiệu
+            </Button>
+          </Link>
+        </div>
       </Card>
     );
   }
 
   if (query.isError) {
     return <ErrorState message={extractFriendlyError(query.error).message} onRetry={() => query.refetch()} />;
+  }
+
+  if (query.isLoading || !form) {
+    return (
+      <Card title="Đo sinh hiệu điều dưỡng">
+        <Skeleton rows={5} />
+      </Card>
+    );
   }
 
   const updateField = (key: keyof VitalsRecordDto, val: string) => {

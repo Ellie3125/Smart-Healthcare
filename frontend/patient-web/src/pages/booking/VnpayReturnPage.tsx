@@ -35,10 +35,16 @@ export const VnpayReturnPage: React.FC = () => {
 
   // Worker xác nhận lịch sau khi thanh toán ghi nhận: nhận AppointmentsUpdated rồi đọc vé để hiện ngày khám.
   const [confirmedId, setConfirmedId] = useState<string | null>(null);
-  usePatientHubEvent('AppointmentsUpdated', (payload) => {
-    const p = payload as { appointmentId?: string; kind?: string } | null;
-    if (p?.kind === 'AppointmentConfirmed' && p.appointmentId) setConfirmedId(p.appointmentId);
-  });
+  usePatientHubEvent(
+    'AppointmentsUpdated',
+    (payload) => {
+      const p = payload as { appointmentId?: string; kind?: string } | null;
+      if (p?.kind === 'AppointmentConfirmed' && p.appointmentId) setConfirmedId(p.appointmentId);
+    },
+    () => {
+      verifyQuery.refetch();
+    },
+  );
   const ticketQuery = useQuery({
     queryKey: ['patient', 'appointment-ticket', confirmedId],
     queryFn: () => bookingApi.getAppointmentTicket(confirmedId!),
@@ -117,6 +123,8 @@ export const VnpayReturnPage: React.FC = () => {
                 {ticket.doctorName} • Ngày <DateTimeText value={ticket.serviceDate} mode="date" />
                 {ticket.roomName ? ` • ${ticket.roomName}` : ''}
               </Banner>
+            ) : currentState === 'Paid' || currentState === 'AlreadyProcessed' ? (
+              <Banner tone="info">Đang xác nhận lịch khám, vui lòng đợi vài giây</Banner>
             ) : null}
 
             {currentState === 'AlreadyProcessed' ? (

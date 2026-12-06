@@ -59,6 +59,18 @@ export const ServiceStationsPage: React.FC = () => {
     onError: (err) => pushToast(extractFriendlyError(err).message, 'danger'),
   });
 
+  const toggleMutation = useMutation({
+    mutationFn: (st: { id: string; name: string; isActive: boolean }) =>
+      adminOpsApi.updateStation(st.id, { name: st.name, isActive: !st.isActive }),
+    onSuccess: () => {
+      pushToast('Đã cập nhật trạng thái vị trí phục vụ.', 'success');
+      queryClient.invalidateQueries({ queryKey: ['admin', 'stations'] });
+    },
+    onError: (err) => pushToast(extractFriendlyError(err).message, 'danger'),
+  });
+
+  const clsRooms = (roomsQuery.data ?? []).filter((r) => r.isActive && (!r.roomType || r.roomType !== 'Clinical'));
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -89,6 +101,20 @@ export const ServiceStationsPage: React.FC = () => {
             { key: 'name', header: 'Tên quầy', render: (r) => r.name },
             { key: 'room', header: 'Phòng', render: (r) => r.roomName || '—' },
             { key: 'status', header: 'Trạng thái', render: (r) => <StatusPill status={r.isActive ? 'Active' : 'Inactive'} /> },
+            {
+              key: 'act',
+              header: 'Thao tác',
+              render: (r) => (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  loading={toggleMutation.isPending}
+                  onClick={() => toggleMutation.mutate(r)}
+                >
+                  {r.isActive ? 'Tạm dừng' : 'Kích hoạt'}
+                </Button>
+              ),
+            },
           ]}
         />
       )}
@@ -125,7 +151,7 @@ export const ServiceStationsPage: React.FC = () => {
                 value={roomId}
                 placeholder="Chọn phòng"
                 onChange={(e) => setRoomId(e.target.value)}
-                options={(roomsQuery.data ?? []).filter((r) => r.isActive).map((r) => ({ value: r.id, label: r.name }))}
+                options={clsRooms.map((r) => ({ value: r.id, label: r.name }))}
               />
             )}
           </FormField>

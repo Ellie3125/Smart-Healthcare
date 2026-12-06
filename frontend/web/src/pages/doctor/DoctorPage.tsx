@@ -20,7 +20,7 @@ import {
   useToast,
 } from '../../shared/ui';
 import { createIdempotencyKey } from '../../shared/lib/idempotency';
-import { extractFriendlyError } from '../../shared/lib/errors';
+import { ApiHttpError, extractFriendlyError } from '../../shared/lib/errors';
 import { CATALOG_CACHE_OPTIONS } from '../../shared/api/cacheTimes';
 import type {
   DoctorEncounterWorkspaceDto,
@@ -29,17 +29,21 @@ import type {
 
 /**
  * DR01–DR08 & DR10 — Bàn làm việc Bác sĩ:
- * - Tách 2 hàng đợi ("Khám đầu" & "Quay lại"), CHỈ có nút "Gọi người tiếp theo" do Backend chọn tuần tự.
+ * - Một nút "Gọi bệnh nhân tiếp theo" duy nhất, server tự chọn bệnh nhân theo luật điều phối (Scheduling v0.18).
+ * - Bấm khi hàng trống (204) đặt phòng chờ tự gọi trong 15 phút và tự cập nhật khi nhận QueueUpdated qua SignalR.
  * - Auto-draft, ICD-10 search, chỉ định CLS (chỉ phòng đang hoạt động), Phát hành + Bổ sung có Diff.
  * - Kê đơn Full-Text Search (không tồn kho, không nút mua, không tương tác thuốc giả lập).
  * - Optimistic concurrency 409 qua VersionConflictDialog.
  */
+const EMPTY_QUEUE_MESSAGE =
+  'Chưa có bệnh nhân chờ. Hệ thống sẽ tự gọi người đầu tiên vào hàng trong 15 phút.';
 const ICD10_PATTERN = /^[A-Z][0-9]{2}(\.[0-9A-Z]{1,4})?$/;
 
 export const DoctorPage: React.FC = () => {
   const queryClient = useQueryClient();
   const { pushToast } = useToast();
   const [activeEncounterId, setActiveEncounterId] = useState<string>('');
+  const [awaitingAutoCall, setAwaitingAutoCall] = useState(false);
   const [tab, setTab] = useState<'exam' | 'cls' | 'rx' | 'amend'>('exam');
   const [draft, setDraft] = useState<DoctorEncounterWorkspaceDto | null>(null);
   const [draftSavedHint, setDraftSavedHint] = useState<string>('');
@@ -73,11 +77,29 @@ export const DoctorPage: React.FC = () => {
     ...CATALOG_CACHE_OPTIONS.CATALOG,
   });
 
-  // Mở lượt đang khám của phòng khi vào trang.
+  // Mở lượt đang khám của phòng khi vào trang hoặc khi hệ thống tự gọi qua SignalR (QueueUpdated -> invalidate ['staff']).
   useEffect(() => {
     const active = queuesQuery.data?.activeEncounterId;
-    if (!activeEncounterId && active) setActiveEncounterId(active);
-  }, [queuesQuery.data?.activeEncounterId, activeEncounterId]);
+    if (active && active !== activeEncounterId) {
+      setActiveEncounterId(active);
+    }
+    if (active && awaitingAutoCall) {
+      setAwaitingAutoCall(false);
+      const ticketNumber = queuesQuery.data?.activeTicket?.ticketNumber;
+      pushToast(
+        ticketNumber
+          ? `Đang mời bệnh nhân vé ${ticketNumber} vào phòng khám.`
+          : 'Hệ thống đã tự gọi bệnh nhân vào phòng khám.',
+        'success',
+      );
+    }
+  }, [
+    queuesQuery.data?.activeEncounterId,
+    queuesQuery.data?.activeTicket?.ticketNumber,
+    activeEncounterId,
+    awaitingAutoCall,
+    pushToast,
+  ]);
 
   useEffect(() => {
     if (wsQuery.data) {
@@ -86,15 +108,32 @@ export const DoctorPage: React.FC = () => {
     }
   }, [wsQuery.data]);
 
+  const handleEmptyQueue = () => {
+    setAwaitingAutoCall(true);
+    pushToast(EMPTY_QUEUE_MESSAGE, 'info');
+  };
+
   const callNextMutation = useMutation({
-    mutationFn: (queueKind: 'Initial' | 'ClsReturn') =>
-      clinicalStaffApi.callNextDoctorPatient(queueKind, createIdempotencyKey(`doc-call-${queueKind}`)),
-    onSuccess: (res) => {
+    mutationFn: () =>
+      clinicalStaffApi.callNextDoctorPatient('Initial', createIdempotencyKey('doc-call-next')),
+    onSuccess: (res: { encounterId: string; ticketNumber: string } | null | undefined) => {
+      if (!res) {
+        handleEmptyQueue();
+        return;
+      }
+      setAwaitingAutoCall(false);
       setActiveEncounterId(res.encounterId);
       pushToast(`Đang mời bệnh nhân vé ${res.ticketNumber} vào phòng khám.`, 'success');
       queryClient.invalidateQueries({ queryKey: ['staff', 'doctor-queues'] });
     },
-    onError: (err) => pushToast(extractFriendlyError(err).message, 'danger'),
+    onError: (err) => {
+      // clinicalStaffApi trên dev ném QUEUE_EMPTY (409) khi API trả 204; xử lý thống nhất như null.
+      if (err instanceof ApiHttpError && err.code === 'QUEUE_EMPTY') {
+        handleEmptyQueue();
+        return;
+      }
+      pushToast(extractFriendlyError(err).message, 'danger');
+    },
   });
 
   const activeTicket = queuesQuery.data?.activeTicket;
@@ -112,15 +151,20 @@ export const DoctorPage: React.FC = () => {
   });
 
   const saveDraftMutation = useMutation({
-    mutationFn: (payload: DoctorEncounterWorkspaceDto) =>
-      clinicalStaffApi.saveDoctorDraft(payload.encounterId, {
+    mutationFn: (payload: DoctorEncounterWorkspaceDto) => {
+      if (autoDraftTimerRef.current !== null) {
+        window.clearTimeout(autoDraftTimerRef.current);
+        autoDraftTimerRef.current = null;
+      }
+      return clinicalStaffApi.saveDoctorDraft(payload.encounterId, {
         symptoms: payload.symptoms,
         clinicalNotes: payload.clinicalNotes,
         diagnoses: payload.diagnoses,
         conclusion: payload.conclusion,
         followUpInstruction: payload.followUpInstruction,
         version: payload.version,
-      }),
+      });
+    },
     // Chỉ lấy version/trạng thái/CLS mới từ server; nội dung form giữ bản bác sĩ đang gõ.
     onSuccess: (updated) => {
       setDraft((prev) => (prev ? { ...prev, version: updated.version, status: updated.status, clsOrders: updated.clsOrders } : updated));
@@ -152,12 +196,17 @@ export const DoctorPage: React.FC = () => {
   });
 
   const publishMutation = useMutation({
-    mutationFn: () =>
-      clinicalStaffApi.publishEncounter(
+    mutationFn: () => {
+      if (autoDraftTimerRef.current !== null) {
+        window.clearTimeout(autoDraftTimerRef.current);
+        autoDraftTimerRef.current = null;
+      }
+      return clinicalStaffApi.publishEncounter(
         activeEncounterId,
         draft!.version,
         createIdempotencyKey(`pub-${activeEncounterId}`),
-      ),
+      );
+    },
     onSuccess: (updated) => {
       setDraft(updated);
       setPublishConfirmOpen(false);
@@ -195,21 +244,27 @@ export const DoctorPage: React.FC = () => {
     onError: (err) => pushToast(extractFriendlyError(err).message, 'danger'),
   });
 
-  // Auto-draft nhẹ sau khi ngừng gõ 1.8 giây; gửi bản form mới nhất qua ref (tránh closure cũ làm mất ô vừa gõ).
+  // Auto-draft nhẹ sau khi ngừng gõ 1.8 giây; hủy timer nếu đã lưu/phát hành để tránh 409 conflict giả.
   const draftRef = useRef(draft);
   draftRef.current = draft;
+  const autoDraftTimerRef = useRef<number | null>(null);
   useEffect(() => {
-    if (!draft || !wsQuery.data || draft.status === 'Published') return;
+    if (!draft || !wsQuery.data || draft.status === 'Published' || draft.status === 'Amended') return;
     if (draft.symptoms === wsQuery.data.symptoms && draft.conclusion === wsQuery.data.conclusion) return;
     const t = window.setTimeout(() => {
-      if (draftRef.current) saveDraftMutation.mutate(draftRef.current);
+      autoDraftTimerRef.current = null;
+      const cur = draftRef.current;
+      if (cur && cur.status !== 'Published' && cur.status !== 'Amended') {
+        saveDraftMutation.mutate(cur);
+      }
     }, 1800);
-    return () => window.clearTimeout(t);
+    autoDraftTimerRef.current = t;
+    return () => {
+      window.clearTimeout(t);
+      if (autoDraftTimerRef.current === t) autoDraftTimerRef.current = null;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft?.symptoms, draft?.conclusion]);
-
-  const initialQueue = queuesQuery.data?.initialQueue ?? [];
-  const clsReturnQueue = queuesQuery.data?.clsReturnQueue ?? [];
+  }, [draft?.symptoms, draft?.conclusion, draft?.status]);
 
   const addIcd = (codeObj: Icd10CodeOption) => {
     setDraft((prev) => {
@@ -228,67 +283,46 @@ export const DoctorPage: React.FC = () => {
         </h1>
       </div>
 
-      {/* Stitch ca138e8e: 12-col desktop split (left dual queues, right active workspace) */}
+      {/* Bố cục: cột trái một nút gọi duy nhất (server chọn vé), cột phải là ca đang xử lý */}
       <div className="grid gap-5 lg:grid-cols-12 items-start">
-        {/* DR01 Dual Queue — 1 nút "Gọi người tiếp theo" chung (ưu tiên Quay lại sau CLS, hết thì Khám đầu) */}
-        <div className="space-y-4 lg:col-span-4">
-          <Button
-            size="sm"
-            variant="primary"
-            className="w-full justify-center"
-            leftIcon={<PhoneForwarded className="h-3.5 w-3.5" />}
-            loading={callNextMutation.isPending}
-            disabled={clsReturnQueue.length === 0 && initialQueue.length === 0}
-            onClick={() => callNextMutation.mutate(clsReturnQueue.length > 0 ? 'ClsReturn' : 'Initial')}
-          >
-            Gọi người tiếp theo
-          </Button>
-
-          <Card title={`Hàng đợi Khám đầu (${initialQueue.length})`}>
-            <ul className="space-y-2 text-xs">
-              {initialQueue.map((q) => (
-                <li
-                  key={q.encounterId}
-                  className={`flex items-center justify-between rounded-xl px-3.5 py-2.5 transition-colors ${
-                    q.encounterId === activeEncounterId
-                      ? 'bg-primary-container/60 ring-1 ring-primary/40'
-                      : 'bg-surface-container-low/75'
-                  }`}
-                >
-                  <span>
-                    <strong className="font-data-tabular font-mono text-primary">{q.ticketNumber}</strong> —{' '}
-                    <span className="font-medium text-on-surface">{q.patientName}</span>
-                  </span>
-                  <StatusPill status={q.status} />
-                </li>
-              ))}
-            </ul>
-          </Card>
-
-          <Card title={`Hàng đợi Quay lại sau CLS (${clsReturnQueue.length})`}>
-            <ul className="space-y-2 text-xs">
-              {clsReturnQueue.map((q) => (
-                <li
-                  key={q.encounterId}
-                  className={`flex items-center justify-between rounded-xl px-3.5 py-2.5 transition-colors ${
-                    q.encounterId === activeEncounterId
-                      ? 'bg-primary-container/60 ring-1 ring-primary/40'
-                      : 'bg-surface-container-low/75'
-                  }`}
-                >
-                  <span>
-                    <strong className="font-data-tabular font-mono text-primary">{q.ticketNumber}</strong> —{' '}
-                    <span className="font-medium text-on-surface">{q.patientName}</span>
-                  </span>
-                  <StatusPill status={q.status} />
-                </li>
-              ))}
-            </ul>
+        {/* Một nút "Gọi bệnh nhân tiếp theo" duy nhất, không khóa khi hàng trống để kích hoạt tự gọi 15 phút */}
+        <div className="space-y-3 lg:col-span-3">
+          <Card title="Điều phối phòng khám">
+            <div className="space-y-3">
+              <Button
+                size="sm"
+                variant="primary"
+                className="w-full justify-center"
+                leftIcon={<PhoneForwarded className="h-3.5 w-3.5" />}
+                loading={callNextMutation.isPending}
+                disabled={callNextMutation.isPending || Boolean(activeTicket)}
+                onClick={() => callNextMutation.mutate()}
+              >
+                Gọi bệnh nhân tiếp theo
+              </Button>
+              {activeTicket ? (
+                <p className="text-xs text-on-surface-variant">
+                  Đang phục vụ vé <strong className="font-mono text-primary">{activeTicket.ticketNumber}</strong>. Bấm Xong lượt để gọi tiếp.
+                </p>
+              ) : awaitingAutoCall ? (
+                <Banner tone="info">{EMPTY_QUEUE_MESSAGE}</Banner>
+              ) : (
+                <p className="text-xs text-on-surface-variant">
+                  Phòng đang sẵn sàng; hệ thống tự chọn bệnh nhân tiếp theo theo thứ tự ưu tiên.
+                </p>
+              )}
+            </div>
           </Card>
         </div>
 
-        <div className="lg:col-span-8">
-          {wsQuery.isLoading || !draft ? (
+        <div className="lg:col-span-9">
+          {!activeEncounterId ? (
+            <Card title="Ca đang xử lý">
+              <p className="text-sm text-on-surface-variant">
+                Chưa có bệnh nhân đang khám tại phòng. Bấm <strong>Gọi bệnh nhân tiếp theo</strong> để mời người tiếp theo hoặc bật chế độ chờ tự gọi.
+              </p>
+            </Card>
+          ) : wsQuery.isLoading || !draft ? (
             <Card><Skeleton rows={5} /></Card>
           ) : wsQuery.isError ? (
             <ErrorState message={extractFriendlyError(wsQuery.error).message} onRetry={() => wsQuery.refetch()} />

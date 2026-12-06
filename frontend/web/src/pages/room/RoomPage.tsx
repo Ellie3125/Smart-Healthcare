@@ -36,7 +36,7 @@ export const RoomPage: React.FC = () => {
   const roomQuery = useQuery({ queryKey: ['staff', 'my-room'], queryFn: () => clinicalStaffApi.getMyRoom() });
   const stations = roomQuery.data?.stations ?? [];
   const [stationId, setStationId] = useState('');
-  const activeStation = stationId || (stations.length === 1 ? stations[0].stationId : '');
+  const activeStation = stationId || stations[0]?.stationId || '';
 
   const actionMutation = useMutation({
     mutationFn: ({
@@ -95,15 +95,14 @@ export const RoomPage: React.FC = () => {
           <div className="w-56">
             <Select
               aria-label="Vị trí gọi số"
-              value={stationId}
-              placeholder="Chọn vị trí gọi số"
+              value={activeStation}
               onChange={(e) => setStationId(e.target.value)}
               options={stations.map((s) => ({ value: s.stationId, label: s.stationName }))}
             />
           </div>
         ) : null}
         <Button
-          disabled={stations.length > 1 && !stationId}
+          disabled={roomQuery.isLoading || (stations.length > 1 && !activeStation)}
           variant="secondary"
           leftIcon={<PhoneCall className="h-4 w-4" />}
           loading={actionMutation.isPending}

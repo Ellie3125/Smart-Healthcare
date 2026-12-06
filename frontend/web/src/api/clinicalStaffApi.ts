@@ -61,13 +61,12 @@ const roomQueue = async (roomId: string) =>
 
 // Server chọn lượt tiếp theo của phòng; 204 khi hàng chờ trống.
 // Phòng có nhiều vị trí phục vụ phải gửi stationId (409 StationRequired).
-const callNext = async (roomId: string, stationId?: string): Promise<ApiCalledTicket> => {
+const callNext = async (roomId: string, stationId?: string): Promise<ApiCalledTicket | null> => {
   const res = await apiPost<ApiCalledTicket | '', { stationId?: string }>(
     `/api/scheduling/staff/rooms/${roomId}/call-next`,
     stationId ? { stationId } : {},
   );
-  if (!res) throw new ApiHttpError(409, 'QUEUE_EMPTY', 'Hàng chờ đang trống.');
-  return res;
+  return res || null;
 };
 
 // Bệnh án bác sĩ (`docs/api/clinical.md` §bệnh án): version base64, ghi là thay toàn bộ nội dung.
@@ -298,10 +297,11 @@ export const clinicalStaffApi = {
   },
   startTicket: (queueTicketId: string) => apiPost<ApiCalledTicket, Record<string, never>>(`/api/scheduling/staff/tickets/${queueTicketId}/start`, {}),
   finishTicket: (queueTicketId: string) => apiPost<ApiCalledTicket, Record<string, never>>(`/api/scheduling/staff/tickets/${queueTicketId}/finish`, {}),
-  // Server chọn lượt (trộn hai loại vé theo thứ tự), không chọn theo queueKind.
+  // Server chọn lượt (ưu tiên khám đầu trước vé quay lại, chống bỏ đói 20p). 204: phòng chờ người 15 phút (Scheduling v0.18).
   callNextDoctorPatient: async (_queueKind: 'Initial' | 'ClsReturn', _idempotencyKey?: string) => {
     const roomId = await myRoomId();
     const called = await callNext(roomId);
+    if (!called) return null;
     const ticket = (await roomQueue(roomId)).find((t) => t.queueTicketId === called.queueTicketId);
     return { encounterId: ticket?.encounterId ?? '', ticketNumber: shown(called) };
   },
@@ -460,7 +460,11 @@ export const clinicalStaffApi = {
     action: 'Call' | 'ConfirmPresence' | 'Defer' | 'Start' | 'FinishProcedure',
     stationId?: string,
   ) => {
-    if (action === 'Call') return callNext(await myRoomId(), stationId);
+    if (action === 'Call') {
+      const called = await callNext(await myRoomId(), stationId);
+      if (!called) throw new ApiHttpError(409, 'QUEUE_EMPTY', 'Hàng chờ đang trống.');
+      return called;
+    }
     const path = action === 'Defer' ? 'requeue' : action === 'FinishProcedure' ? 'finish' : 'start';
     return apiPost<ApiCalledTicket, Record<string, never>>(`/api/scheduling/staff/tickets/${queueTicketId}/${path}`, {});
   },

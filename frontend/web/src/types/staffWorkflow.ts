@@ -45,6 +45,8 @@ export interface MedicalServiceCatalogItem {
   hasActiveRoom: boolean;
   unitPrice: number;
   isActive: boolean;
+  isMandatoryDefault?: boolean;
+  rooms?: { roomId: string; isDefaultRoom?: boolean; isActive: boolean }[];
 }
 
 export interface PriceListItem {

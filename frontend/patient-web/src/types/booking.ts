@@ -119,16 +119,30 @@ export interface BookingOperationProgress {
 
 export interface BookingAttemptDetail {
   bookingAttemptId: string;
-  status: 'Hold' | 'PendingPayment' | 'Confirmed' | 'Expired' | 'Failed';
-  doctorId: string;
-  doctorName: string;
-  specialtyName: string;
+  status:
+    | 'Draft'
+    | 'Held'
+    | 'WaitingPayment'
+    | 'Confirming'
+    | 'NeedsReselection'
+    | 'Hold'
+    | 'PendingPayment'
+    | 'Confirmed'
+    | 'Expired'
+    | 'Failed';
+  doctorId?: string | null;
+  doctorName?: string;
+  specialtyName?: string;
   serviceDate: string;
-  roomName: string;
-  patientProfileId: string;
-  patientName: string;
-  amount: number;
-  expiresAt: string;
+  roomName?: string;
+  patientId?: string;
+  patientProfileId?: string;
+  patientName?: string;
+  amount?: number;
+  expiresAt?: string;
+  expiresAtUtc?: string | null;
+  currentStep?: string;
+  allowedActions?: string[];
   vnpayTxnRef?: string;
   appointmentId?: string;
   failureReason?: string;
