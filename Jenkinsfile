@@ -104,6 +104,36 @@ pipeline {
         }
       }
     }
+    stage('Tunnel webhook') {
+      // Tunnel Cloudflare riêng cho /github-webhook/ (OPS-004): token JENKINS_HOOK_TUNNEL_TOKEN nằm trong staging-env.
+      // Không có token thì bỏ qua (Jenkins vẫn kiểm repo theo pollSCM). Chỉ tạo lại container khi token đổi; không in token.
+      steps {
+        withCredentials([file(credentialsId: 'staging-env', variable: 'ENV_SRC')]) {
+          sh '''#!/usr/bin/env bash
+            set -euo pipefail
+            NAME=sh-jenkins-hook
+            TOKEN=$(grep -E '^JENKINS_HOOK_TUNNEL_TOKEN=' "$ENV_SRC" | cut -d= -f2- || true)
+            if [ -z "$TOKEN" ]; then
+              echo "Chưa có JENKINS_HOOK_TUNNEL_TOKEN trong staging-env: bỏ qua tunnel webhook."
+              exit 0
+            fi
+            SUM=$(printf '%s' "$TOKEN" | sha256sum | cut -c1-16)
+            # Cùng mạng Docker với container Jenkins để cloudflared gọi được http://jenkins:8080.
+            NET=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$(hostname)" | awk '{print $1}')
+            CUR=$(docker inspect -f '{{index .Config.Labels "sh.token-sum"}} {{.State.Running}}' "$NAME" 2>/dev/null || true)
+            if [ "$CUR" = "$SUM true" ]; then
+              echo "Tunnel webhook đang chạy, token không đổi."
+              exit 0
+            fi
+            docker rm -f "$NAME" >/dev/null 2>&1 || true
+            TUNNEL_TOKEN="$TOKEN" docker run -d --name "$NAME" --restart unless-stopped --memory 128m \
+              --network "$NET" --label "sh.token-sum=$SUM" -e TUNNEL_TOKEN \
+              cloudflare/cloudflared:2025.11.1 tunnel --no-autoupdate run >/dev/null
+            echo "Đã bật tunnel webhook ($NAME) trên mạng $NET."
+          '''
+        }
+      }
+    }
     stage('Dọn image cũ') {
       steps {
         // Giữ 2 tag mới nhất mỗi image để rollback nhanh.
