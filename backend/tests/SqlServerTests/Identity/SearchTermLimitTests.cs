@@ -6,6 +6,7 @@ using Xunit;
 
 namespace IdentityPatients.Tests;
 
+[Collection(IdentityDatabaseCollection.Name)]
 public sealed class SearchTermLimitTests
 {
     private static readonly string TooLong = new('a', StaffAdminService.MaxSearchTermLength + 1);

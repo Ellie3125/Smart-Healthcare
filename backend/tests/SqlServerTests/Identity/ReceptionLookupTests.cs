@@ -7,6 +7,7 @@ using Xunit;
 
 namespace IdentityPatients.Tests;
 
+[Collection(IdentityDatabaseCollection.Name)]
 public sealed class ReceptionLookupTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
