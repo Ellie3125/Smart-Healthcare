@@ -72,8 +72,11 @@ export const ReceptionSearchPage: React.FC = () => {
               render: (r) => (
                 <div>
                   <p className="font-semibold text-[#0f1f18]">{r.patientName}</p>
-                  <p className="text-xs text-[#44544c] tabular-nums">
-                    {r.phone} • CCCD {r.cccdMasked} • <StatusPill status={r.verificationStatus} />
+                  <p className="text-xs text-[#44544c] tabular-nums flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                    {[r.phone, r.cccdMasked ? `CCCD ${r.cccdMasked}` : ''].filter(Boolean).map((txt) => (
+                      <span key={txt}>{txt} •</span>
+                    ))}
+                    <StatusPill status={r.verificationStatus} />
                   </p>
                 </div>
               ),

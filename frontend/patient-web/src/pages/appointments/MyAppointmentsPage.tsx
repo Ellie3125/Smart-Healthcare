@@ -24,9 +24,15 @@ export const MyAppointmentsPage: React.FC = () => {
   const queryClient = useQueryClient();
 
   // Lịch vừa được xác nhận/hủy ở Worker: tải lại danh sách, không cần F5.
-  usePatientHubEvent('AppointmentsUpdated', () => {
-    queryClient.invalidateQueries({ queryKey: ['patient', 'appointments'] });
-  });
+  usePatientHubEvent(
+    'AppointmentsUpdated',
+    () => {
+      queryClient.invalidateQueries({ queryKey: ['patient', 'appointments'] });
+    },
+    () => {
+      queryClient.invalidateQueries({ queryKey: ['patient', 'appointments'] });
+    },
+  );
 
   const query = useQuery({
     queryKey: ['patient', 'appointments', { statusFilter, page }],
@@ -160,11 +166,20 @@ export const MyAppointmentsPage: React.FC = () => {
                       ) : null}
                     </div>
                     <h3 className="text-lg font-semibold text-on-surface">{apt.doctorName}</h3>
+                    {(apt.patientName || apt.specialtyName) ? (
+                      <p className="text-sm text-on-surface-variant">
+                        {apt.patientName ? (
+                          <>
+                            Người khám: <strong className="text-on-surface">{apt.patientName}</strong>
+                          </>
+                        ) : null}
+                        {apt.patientName && apt.specialtyName ? ' • ' : null}
+                        {apt.specialtyName}
+                      </p>
+                    ) : null}
                     <p className="text-sm text-on-surface-variant">
-                      Người khám: <strong className="text-on-surface">{apt.patientName}</strong> • {apt.specialtyName}
-                    </p>
-                    <p className="text-sm text-on-surface-variant">
-                      {apt.roomName} • Phí khám: <MoneyText amount={apt.consultationFee} className="font-semibold text-primary" />
+                      {apt.roomName ? `${apt.roomName} • ` : ''}Phí khám:{' '}
+                      <MoneyText amount={apt.consultationFee} className="font-semibold text-primary" />
                     </p>
                   </div>
                 </div>

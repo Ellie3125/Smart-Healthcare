@@ -5,12 +5,17 @@ import { MemoryRouter } from 'react-router-dom';
 import { ToastProvider } from '../shared/ui';
 
 // Ghi lại handler của kết nối /hubs/staff để phát sự kiện trong test, không mở WebSocket thật.
-const hub = vi.hoisted(() => ({ onEvent: null as null | ((name: string, payload: unknown) => void), events: [] as string[] }));
+const hub = vi.hoisted(() => ({
+  onEvent: null as null | ((name: string, payload: unknown) => void),
+  onReconnected: null as null | (() => void),
+  events: [] as string[],
+}));
 vi.mock('../shared/lib/signalr', () => ({
   createStaffRealtimeConnection: (_path: string, _token: () => string | null, events: string[],
-    handlers: { onEvent: (name: string, payload: unknown) => void }) => {
+    handlers: { onReconnected?: () => void; onEvent: (name: string, payload: unknown) => void }) => {
     hub.events = events;
     hub.onEvent = handlers.onEvent;
+    hub.onReconnected = handlers.onReconnected ?? null;
     return { start: async () => {}, stop: async () => {} };
   },
 }));
@@ -39,5 +44,8 @@ describe('AppointmentsUpdated trên /hubs/staff', () => {
     act(() => hub.onEvent!('AppointmentsUpdated', { appointmentId: 'apt-1', kind: 'AppointmentConfirmed' }));
 
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['reception'] });
+
+    act(() => hub.onReconnected!());
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['staff'] });
   });
 });

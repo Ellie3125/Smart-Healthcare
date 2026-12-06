@@ -1,4 +1,4 @@
-import { apiGet, apiPost } from '../shared/lib/http';
+import { apiGet, apiPost, apiPut } from '../shared/lib/http';
 import { receptionApi } from './receptionApi';
 import type {
   AdminRefundItem,
@@ -23,8 +23,9 @@ interface ApiMedicalService {
   serviceName: string;
   serviceCategory: string;
   defaultRoomId: string;
+  isMandatoryDefault?: boolean;
   isActive: boolean;
-  rooms: { roomId: string; isActive: boolean }[];
+  rooms: { roomId: string; isDefaultRoom?: boolean; isActive: boolean }[];
 }
 
 interface ApiRefund {
@@ -42,9 +43,10 @@ const PAYMENT_PURPOSE = ['ExamFee', 'ClsBatch'];
 
 // Danh sách phòng (Identity admin) để chọn phòng cho quầy và dịch vụ CLS.
 const listRooms = async () =>
-  (await apiGet<{ id: string; roomNumber: string; roomName: string; isActive: boolean }[]>('/api/staff/admin/rooms')).map((r) => ({
+  (await apiGet<{ id: string; roomNumber: string; roomName: string; roomType?: string; isActive: boolean }[]>('/api/staff/admin/rooms')).map((r) => ({
     id: r.id,
     name: `${r.roomNumber} — ${r.roomName}`,
+    roomType: r.roomType ?? '',
     isActive: r.isActive,
   }));
 
@@ -76,6 +78,11 @@ export const adminOpsApi = {
     apiPost<unknown, unknown>('/api/scheduling/admin/service-stations', {
       roomId: body.roomId,
       stationCode: body.code,
+      stationName: body.name,
+      isActive: body.isActive,
+    }),
+  updateStation: (id: string, body: { name: string; isActive: boolean }) =>
+    apiPut<unknown, unknown>(`/api/scheduling/admin/service-stations/${id}`, {
       stationName: body.name,
       isActive: body.isActive,
     }),
@@ -125,6 +132,8 @@ export const adminOpsApi = {
       hasActiveRoom: s.rooms.some((r) => r.isActive),
       unitPrice: 0,
       isActive: s.isActive,
+      isMandatoryDefault: s.isMandatoryDefault ?? false,
+      rooms: s.rooms,
     }));
   },
   saveMedicalService: (body: { code: string; name: string; category: string; roomId: string }) =>
@@ -136,6 +145,19 @@ export const adminOpsApi = {
       isMandatoryDefault: false,
       isActive: true,
     }),
+  updateMedicalService: (
+    id: string,
+    body: { name: string; category: string; roomId: string; isMandatoryDefault?: boolean; isActive: boolean },
+  ) =>
+    apiPut<unknown, unknown>(`/api/scheduling/admin/medical-services/${id}`, {
+      serviceName: body.name,
+      serviceCategory: body.category,
+      defaultRoomId: body.roomId,
+      isMandatoryDefault: body.isMandatoryDefault ?? false,
+      isActive: body.isActive,
+    }),
+  setMedicalServiceRoom: (serviceId: string, roomId: string, isActive: boolean) =>
+    apiPut<unknown, unknown>(`/api/scheduling/admin/medical-services/${serviceId}/rooms/${roomId}`, { isActive }),
 
   // AD09 Price Lists
   // TODO: nối contract thật bảng giá

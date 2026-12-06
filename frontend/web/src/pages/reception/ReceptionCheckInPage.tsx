@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSearchParams } from 'react-router-dom';
 import { CheckSquare, ShieldAlert } from 'lucide-react';
 import { receptionApi } from '../../api/receptionApi';
 import {
@@ -26,7 +27,8 @@ import { extractFriendlyError } from '../../shared/lib/errors';
 export const ReceptionCheckInPage: React.FC = () => {
   const queryClient = useQueryClient();
   const { pushToast } = useToast();
-  const [keyword, setKeyword] = useState('');
+  const [searchParams] = useSearchParams();
+  const [keyword, setKeyword] = useState(() => searchParams.get('code') ?? '');
   const [verifiedIds, setVerifiedIds] = useState<Record<string, boolean>>({});
 
   const query = useQuery({
@@ -94,7 +96,9 @@ export const ReceptionCheckInPage: React.FC = () => {
                 <div>
                   <p className="font-mono text-xs font-semibold text-[#006a41]">{r.appointmentCode}</p>
                   <p className="font-semibold text-[#0f1f18]">{r.patientName}</p>
-                  <p className="text-xs text-[#44544c]">{r.doctorName} • CCCD {r.cccdMasked}</p>
+                  <p className="text-xs text-[#44544c]">
+                    {[r.doctorName, r.cccdMasked ? `CCCD ${r.cccdMasked}` : ''].filter(Boolean).join(' • ') || '—'}
+                  </p>
                 </div>
               ),
             },

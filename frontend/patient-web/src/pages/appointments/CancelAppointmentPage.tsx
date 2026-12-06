@@ -38,7 +38,12 @@ export const CancelAppointmentPage: React.FC = () => {
   const cancelMutation = useMutation({
     mutationFn: () => bookingApi.cancelAppointment(id, reason.trim() || 'Bệnh nhân chủ động hủy', idemKey),
     onSuccess: (res) => {
-      pushToast(`Đã hủy lịch khám. Số tiền dự kiến hoàn: ${res.refundAmount.toLocaleString('vi-VN')} ₫`, 'success');
+      pushToast(
+        res.refundAmount > 0
+          ? `Đã hủy lịch khám. Số tiền dự kiến hoàn tại quầy: ${res.refundAmount.toLocaleString('vi-VN')} ₫`
+          : 'Đã hủy lịch khám (không phát sinh hoàn tiền theo mốc quy định).',
+        'success',
+      );
       navigate('/appointments');
     },
     onError: (err) => {
@@ -132,10 +137,16 @@ export const CancelAppointmentPage: React.FC = () => {
         confirmLabel="Xác nhận hủy vĩnh viễn"
         title="Xác nhận hủy lịch khám"
         message={
-          <p>
-            Sau khi xác nhận, suất khám sẽ được trả lại hệ thống và tạo yêu cầu hoàn tiền{' '}
-            <MoneyText amount={preview.refundAmount} />.
-          </p>
+          preview.refundAmount > 0 ? (
+            <p>
+              Sau khi xác nhận, suất khám sẽ được trả lại hệ thống và tạo yêu cầu hoàn tiền tại quầy{' '}
+              <MoneyText amount={preview.refundAmount} />.
+            </p>
+          ) : (
+            <p>
+              Sau khi xác nhận, suất khám sẽ được trả lại hệ thống và không phát sinh hoàn tiền do đã qua mốc quy định.
+            </p>
+          )
         }
       />
     </div>

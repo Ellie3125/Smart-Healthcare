@@ -4,6 +4,7 @@ export type SignalRStatus = 'connecting' | 'connected' | 'reconnecting' | 'disco
 
 export interface StaffRealtimeHandlers {
   onStatusChange?: (status: SignalRStatus) => void;
+  onReconnected?: () => void;
   onEvent: (eventName: string, payload: unknown) => void;
 }
 
@@ -47,7 +48,10 @@ export function createStaffRealtimeConnection(
         });
 
         connection.onreconnecting(() => handlers.onStatusChange?.('reconnecting'));
-        connection.onreconnected(() => handlers.onStatusChange?.('connected'));
+        connection.onreconnected(() => {
+          handlers.onStatusChange?.('connected');
+          handlers.onReconnected?.();
+        });
         connection.onclose(() => handlers.onStatusChange?.('disconnected'));
 
         await connection.start();

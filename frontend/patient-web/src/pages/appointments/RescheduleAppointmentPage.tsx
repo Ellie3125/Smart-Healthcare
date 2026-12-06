@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
@@ -30,14 +30,15 @@ export const RescheduleAppointmentPage: React.FC = () => {
   const { pushToast } = useToast();
   const [targetDate, setTargetDate] = useState<string>(() => getVNDateISO(new Date(Date.now() + 86400000)));
   const [selectedDoctor, setSelectedDoctor] = useState<RescheduleOption | null>(null);
-  const [idemKey] = useState(() => createIdempotencyKey('resched'));
+  const idemKey = useMemo(
+    () => createIdempotencyKey('resched'),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [selectedDoctor?.doctorId, targetDate],
+  );
 
   const aptQuery = useQuery({
     queryKey: ['patient', 'appointments', 'detail-for-reschedule', id],
-    queryFn: async () => {
-      const list = await bookingApi.listMyAppointments();
-      return list.items.find((a) => a.id === id) ?? null;
-    },
+    queryFn: () => bookingApi.getAppointmentItem(id).catch(() => null),
     enabled: Boolean(id),
   });
 
@@ -130,7 +131,7 @@ export const RescheduleAppointmentPage: React.FC = () => {
                         />
                       </div>
                       <p className="mt-1 text-sm text-[#3e4941]">
-                        {opt.specialtyName} • {opt.roomName} • Còn {opt.remainingSlots} suất • Phí:{' '}
+                        {[opt.specialtyName, opt.roomName, `Còn ${opt.remainingSlots} suất`].filter(Boolean).join(' • ')} • Phí:{' '}
                         <MoneyText amount={opt.consultationFee} />
                       </p>
                     </div>
