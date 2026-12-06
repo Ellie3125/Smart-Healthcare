@@ -47,7 +47,8 @@ internal sealed class SqlCheckInStore(SchedulingDbContext db, IDbClock clock, Au
         if (!quota.IsOpen || quota.SessionStatus is not (SessionStatus.Scheduled or SessionStatus.InProgress))
             return new(Error: SchedulingErrorCode.InvalidAppointmentState);
 
-        var openedId = await getEncounter(new(appointment.Id, appointment.PatientId, quota.DoctorId, quota.AssignedRoomId, false), ct);
+        var attemptId = await db.Set<Reservation>().Where(r => r.Id == appointment.ReservationId).Select(r => r.BookingAttemptId).SingleAsync(ct);
+        var openedId = await getEncounter(new(appointment.Id, appointment.PatientId, quota.DoctorId, quota.AssignedRoomId, false, attemptId), ct);
 
         // Prefix quota giữ phạm vi số theo bác sĩ/phiên, không phụ thuộc phòng hoặc trạng thái vé.
         var prefix = $"{quota.Id:N}-";

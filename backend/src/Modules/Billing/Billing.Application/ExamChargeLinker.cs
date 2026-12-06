@@ -10,7 +10,7 @@ namespace Billing.Application;
 /// Gắn phí khám ban đầu (thu lúc đặt lịch, khi chưa có lịch hẹn hay lượt khám) với lịch hẹn rồi với lượt khám, để tổng hợp
 /// chi phí lượt khám có cả phí khám (Phạm vi nghiệp vụ §5.5). Hai bước:
 /// 1. <see cref="AttachAppointmentAsync"/> khi Scheduling xác nhận lịch hoặc đổi lịch (AppointmentConfirmed).
-/// 2. <see cref="LinkEncounterAsync"/> khi Clinical mở lượt khám lúc check-in.
+/// 2. <see cref="LinkEncounterAsync"/> khi check-in mở lượt khám (Scheduling gọi trong cùng unit of work).
 /// Mỗi bước chỉ ghi giá trị xác định từ sự kiện nên chạy lại hoặc nhận lặp không đổi kết quả.
 /// </summary>
 public sealed class ExamChargeLinker(IChargeStore charges, IPaymentStore store) : IEncounterChargeLinker
@@ -56,14 +56,19 @@ public sealed class ExamChargeLinker(IChargeStore charges, IPaymentStore store) 
         if (command.AppointmentId == Guid.Empty || command.EncounterId == Guid.Empty || command.PatientId == Guid.Empty)
             throw new BillingException(BillingErrorCode.InvalidRequest, "Thiếu AppointmentId, EncounterId hoặc PatientId.");
 
-        var ids = await charges.FindExamChargeIdsByAppointmentAsync(command.AppointmentId, ct);
+        var byAppointment = await charges.FindExamChargeIdsByAppointmentAsync(command.AppointmentId, ct);
+        // Đăng ký tại quầy: check-in cùng request với xác nhận lịch, AppointmentConfirmed chưa tới Billing nên phí khám chưa có lịch hẹn.
+        var byAttempt = command.BookingAttemptId is { } attempt
+            ? await charges.FindExamChargeIdsAsync(attempt, null, ct) : [];
+        var ids = byAppointment.Union(byAttempt).ToList();
         if (ids.Count == 0)
             return 0;
 
         return await store.InTransactionAsync(async token =>
         {
             var locked = (await store.LockChargesAsync(ids, token))
-                .Where(c => c.AppointmentId == command.AppointmentId && c.ItemType == ItemType.ConsultationFee)
+                .Where(c => c.ItemType == ItemType.ConsultationFee
+                    && (c.AppointmentId == command.AppointmentId || (c.AppointmentId is null && byAttempt.Contains(c.Id))))
                 .ToList();
             foreach (var charge in locked)
             {
@@ -76,6 +81,7 @@ public sealed class ExamChargeLinker(IChargeStore charges, IPaymentStore store) 
             var toLink = locked.Where(c => c.EncounterId is null).ToList();
             foreach (var charge in toLink)
             {
+                charge.AppointmentId ??= command.AppointmentId;
                 charge.EncounterId = command.EncounterId;
                 charge.PatientId = command.PatientId;
             }

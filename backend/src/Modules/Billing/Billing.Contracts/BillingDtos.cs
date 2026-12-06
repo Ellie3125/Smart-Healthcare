@@ -77,7 +77,9 @@ public sealed record ClsChargeLine(
     int Quantity);
 
 /// <param name="AppointmentId">Lịch hẹn của lượt khám (Encounter.AppointmentId).</param>
-public sealed record LinkEncounter(Guid AppointmentId, Guid EncounterId, Guid PatientId);
+/// <param name="BookingAttemptId">Lượt đặt lịch của lịch hẹn: tìm phí khám đã thu khi Billing chưa nhận AppointmentConfirmed
+/// (đăng ký tại quầy check-in ngay trong request xác nhận lịch).</param>
+public sealed record LinkEncounter(Guid AppointmentId, Guid EncounterId, Guid PatientId, Guid? BookingAttemptId = null);
 
 public sealed record ChargeDto(
     Guid ChargeId,

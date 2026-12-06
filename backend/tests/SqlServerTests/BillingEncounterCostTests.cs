@@ -62,6 +62,26 @@ public class BillingEncounterCostTests
         Assert.Equal(0, await Linker(db).LinkEncounterAsync(new LinkEncounter(first, Guid.NewGuid(), Patient), Ct));
     }
 
+    // FIX-033: tại quầy check-in trước khi Billing nhận AppointmentConfirmed; tìm theo lượt đặt lịch, gắn cả lịch hẹn lẫn lượt khám.
+    [Fact]
+    public async Task Check_in_before_appointment_confirmed_links_the_fee_through_the_booking_attempt()
+    {
+        await using var db = await OpenAsync();
+        var (attempt, examCharge) = await PaidExamFeeAsync(db, 150_000m);
+        var appointment = Guid.NewGuid();
+        var encounter = Guid.NewGuid();
+
+        Assert.Equal(0, await Linker(db).LinkEncounterAsync(new LinkEncounter(appointment, encounter, Patient), Ct));
+        Assert.Equal(1, await Linker(db).LinkEncounterAsync(new LinkEncounter(appointment, encounter, Patient, attempt), Ct));
+        Assert.Equal(1, await Linker(db).LinkEncounterAsync(new LinkEncounter(appointment, encounter, Patient, attempt), Ct));
+        // AppointmentConfirmed tới sau: phí đã gắn lượt khám nên không đổi.
+        Assert.Equal(0, await Linker(db).AttachAppointmentAsync(Confirmed(appointment, attempt), Ct));
+
+        var summary = await Costs(db).GetAsync(encounter, Payer, Ct);
+        Assert.NotNull(summary);
+        Assert.Contains(summary.Charges, c => c.ChargeId == examCharge && c.AppointmentId == appointment && c.PaidAmount == 150_000m);
+    }
+
     [Fact]
     public async Task Unpaid_exam_fee_is_not_attached()
     {
