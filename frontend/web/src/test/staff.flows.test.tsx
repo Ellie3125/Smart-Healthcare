@@ -122,11 +122,13 @@ describe('Staff Web', () => {
     expect((await screen.findAllByRole('button', { name: /Đo sinh hiệu/i })).length).toBeGreaterThan(0);
   });
 
-  it('DR01, DR06, DR07, DR10: dual queues with single Call Next buttons, no drug stock UI, 409 conflict dialog', async () => {
+  it('DR01, DR06, DR07, DR10: single Call Next button without queue cards, no drug stock UI, 409 conflict dialog', async () => {
     renderStaff(<DoctorPage />);
-    expect(await screen.findByText(/Hàng đợi Khám đầu/i)).toBeInTheDocument();
-    expect(screen.getByText(/Hàng đợi Quay lại sau CLS/i)).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: /Gọi người tiếp theo/i })).toHaveLength(2);
+    expect(await screen.findByText(/Ca đang xử lý:/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Gọi bệnh nhân tiếp theo/i })).toBeDisabled();
+    expect(screen.queryByText(/Hàng đợi Khám đầu/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Hàng đợi Quay lại sau CLS/i)).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /Gọi bệnh nhân tiếp theo/i })).toHaveLength(1);
     expect(screen.queryByRole('button', { name: /Mua thuốc/i })).not.toBeInTheDocument();
 
     staffApiMock.override('PUT', '/api/clinical/staff/doctor/encounters/:encounterId/draft', () => ({
@@ -135,6 +137,58 @@ describe('Staff Web', () => {
     }));
     fireEvent.click(await screen.findByRole('button', { name: /Lưu nháp/i }));
     expect(await screen.findByText(/Xung đột phiên bản dữ liệu \(409\)/i)).toBeInTheDocument();
+  });
+
+  it('UI-001: empty queue enables Call Next, shows 15-min notice on 204/QUEUE_EMPTY, updates on QueueUpdated, re-enables after finish', async () => {
+    let items: unknown[] = [];
+    staffApiMock.override('GET', '/api/scheduling/staff/rooms/:roomId/queue', () => ({ data: { items } }));
+    staffApiMock.override('POST', '/api/scheduling/staff/rooms/:roomId/call-next', () => ({ status: 204, data: '' }));
+    staffApiMock.override('POST', '/api/scheduling/staff/tickets/:ticketId/finish', () => {
+      items = [];
+      return { status: 200, data: { queueTicketId: 'qt-auto-1', ticketNumber: 't-auto-1' } };
+    });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <ToastProvider>
+          <MemoryRouter>
+            <DoctorPage />
+          </MemoryRouter>
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+
+    const callBtn = await screen.findByRole('button', { name: /Gọi bệnh nhân tiếp theo/i });
+    expect(callBtn).toBeEnabled();
+    fireEvent.click(callBtn);
+
+    expect(
+      (await screen.findAllByText('Chưa có bệnh nhân chờ. Hệ thống sẽ tự gọi người đầu tiên vào hàng trong 15 phút.')).length,
+    ).toBeGreaterThan(0);
+
+    // Giả lập Worker phát QueueUpdated -> StaffLayout làm mới ['staff']
+    items = [
+      {
+        queueTicketId: 'qt-auto-1',
+        ticketNumber: 't-auto-1',
+        displayNumber: 'PK01-009',
+        sequenceNumber: 9,
+        ticketType: 'InitialConsultation',
+        queueStatus: 'InProgress',
+        calledAtUtc: '2026-12-07T00:00:00Z',
+        encounterId: 'enc-doc-1',
+        serviceOrderItemId: null,
+        patientName: 'Phạm Hoàng Quân',
+      },
+    ];
+    await client.invalidateQueries({ queryKey: ['staff'] });
+
+    expect(await screen.findByText(/Ca đang xử lý: PK01-009 — Phạm Hoàng Quân/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Gọi bệnh nhân tiếp theo/i })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: /Xong lượt tại phòng/i }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /Gọi bệnh nhân tiếp theo/i })).toBeEnabled());
   });
 
   it('DR02: saves the draft in the backend shape and keeps the loaded record fields', async () => {
