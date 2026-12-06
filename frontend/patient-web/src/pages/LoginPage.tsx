@@ -179,7 +179,7 @@ export const LoginPage: React.FC = () => {
                       setUserNameError('Vui lòng nhập tên đăng nhập.');
                     }
                   }}
-                  placeholder="Ví dụ: patient01"
+                  placeholder="Nhập tên đăng nhập"
                   className={`w-full h-11 pl-11 pr-3.5 rounded-xl border bg-surface-container-low/55 text-sm text-on-surface placeholder:text-outline transition-colors focus:outline-none focus:bg-white focus:ring-2 ${
                     userNameError
                       ? 'border-error focus:ring-error/20 focus:border-error'

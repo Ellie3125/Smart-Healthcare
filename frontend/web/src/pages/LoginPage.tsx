@@ -357,7 +357,7 @@ export const LoginPage: React.FC = () => {
                             setIdentityError('Vui lòng nhập tên đăng nhập hoặc mã tài khoản.');
                           }
                         }}
-                        placeholder="admin01, letan01, bacsi01, phong_xq01..."
+                        placeholder="Nhập tên đăng nhập"
                         required
                         type="text"
                       />
