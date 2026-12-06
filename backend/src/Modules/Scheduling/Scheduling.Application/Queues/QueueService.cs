@@ -52,7 +52,9 @@ public sealed class QueueService(IQueueStore store, IUnitOfWork uow, IClinicalMo
             // PatientBusy hoặc vé vừa bị trạm khác nhận: thử ứng viên kế tiếp.
         }
 
-        return new(QueueResult.QueueEmpty);
+        // Lần bấm song song có thể đã cấp vé cho station sau lần kiểm ở trên, làm hàng chờ trống: trả đúng vé đó như bấm hai lần.
+        return await store.GetAllocatedTicketAsync(stationId, ct) is { } late
+            ? new(QueueResult.Called, late, AlreadyCalled: true) : new(QueueResult.QueueEmpty);
     }
 
     public Task<QueueOutcome> StartAsync(TicketCommand command, CancellationToken ct) =>
