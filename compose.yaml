@@ -113,7 +113,8 @@ services:
     networks: [backend]
 
   chatbot:
-    # Chatbot của web bệnh nhân (Giải pháp kỹ thuật §11.7.2). Bật sau cùng bằng profile: --profile chatbot.
+    # Chatbot của web bệnh nhân (Giải pháp kỹ thuật §11.7.2), profile chatbot. Staging chạy thường trực (Jenkins deploy CHATBOT=1);
+    # model trên Colab chỉ bật khi demo, ngoài giờ demo chatbot trả tạm ngưng (BOT-08).
     # Chỉ mở trong mạng backend (không port ra host, không qua nginx); .NET là bên gọi duy nhất, kèm X-Chatbot-Key.
     # Model chạy trên Colab qua ngrok (chatbot-service/ollama/colab_ollama_ngrok.ipynb); không đặt OLLAMA_BASE_URL hoặc Colab tắt
     # thì chatbot ở trạng thái tạm ngưng, đường tắt vẫn trả lời.
