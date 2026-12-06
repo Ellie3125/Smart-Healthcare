@@ -27,6 +27,7 @@ using Xunit;
 namespace IdentityPatients.Tests;
 
 /// <summary>Mỗi vai trò chỉ vào khu vực của mình; policy kiểm cả vai trò và kênh (D5, D6).</summary>
+[Collection(IdentityDatabaseCollection.Name)]
 public sealed class AuthorizationMatrixTests
 {
     private static readonly string[] AllRoles = [Roles.Admin, Roles.Receptionist, Roles.Nurse, Roles.Doctor, Roles.RoomAccount, Roles.Patient];

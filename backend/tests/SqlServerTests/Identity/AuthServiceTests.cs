@@ -10,6 +10,7 @@ using Xunit;
 
 namespace IdentityPatients.Tests;
 
+[Collection(IdentityDatabaseCollection.Name)]
 public sealed class AuthServiceTests
 {
     private sealed class FakeTokenService : ITokenService

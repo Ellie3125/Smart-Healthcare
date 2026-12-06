@@ -46,8 +46,8 @@ public sealed class WorkflowExceptionTests
             // A forced plan proves index eligibility even when the test database is too small for the optimizer to prefer it.
             var declarations = string.Join("\n", parameters.Select(p => p.Value switch
             {
-                DateTime value => $"DECLARE {p.ParameterName} datetime2 = '{value:yyyy-MM-ddTHH:mm:ss.fffffff}';",
-                int value => $"DECLARE {p.ParameterName} int = {value};",
+                DateTime value => $"DECLARE @{p.ParameterName.TrimStart('@')} datetime2 = '{value:yyyy-MM-ddTHH:mm:ss.fffffff}';",
+                int value => $"DECLARE @{p.ParameterName.TrimStart('@')} int = {value};",
                 _ => throw new InvalidOperationException("Unexpected monitor query parameter.")
             }));
             await using var plan = new SqlCommand(declarations + "\n" + sql + $" OPTION (TABLE HINT([o], INDEX([{index}])))", connection);
@@ -59,21 +59,25 @@ public sealed class WorkflowExceptionTests
     }
 
     [Theory]
-    [InlineData(1, "120", 120)]
-    [InlineData(2, "120", 240)]
-    [InlineData(5, "120", 1920)]
-    [InlineData(10, "120", 61440)]
-    [InlineData(11, "120", 61440)]
-    [InlineData(2, "0", 0)]
-    [InlineData(1, null, 30)]
-    public async Task Retry_time_uses_last_failure_and_configured_exponential_delay(int attempts, string? delay, int seconds)
+    [InlineData(1, "120", 179, "00000000-0000-0000-0000-00000000003b")]
+    [InlineData(2, "120", 299, "00000000-0000-0000-0000-00000000003b")]
+    [InlineData(5, "120", 1979, "00000000-0000-0000-0000-00000000003b")]
+    [InlineData(10, "120", 61499, "00000000-0000-0000-0000-00000000003b")]
+    [InlineData(11, "120", 61499, "00000000-0000-0000-0000-00000000003b")]
+    [InlineData(2, "0", 0, "00000000-0000-0000-0000-00000000003b")]
+    [InlineData(1, null, 59, "00000000-0000-0000-0000-00000000003b")]
+    [InlineData(1, "1", 1, "00000000-0000-0000-0080-000000000000")]
+    [InlineData(1, "60", 68, "00000000-0000-0000-0080-000000000000")]
+    [InlineData(1, "86400", 98048, "00000000-0000-0000-0080-000000000000")]
+    public async Task Retry_time_uses_last_failure_and_configured_exponential_delay_with_jitter(int attempts, string? delay, int seconds, string eventId)
     {
         await using var fixture = await TestDatabase.OpenAsync();
         await using var workflow = fixture.CreateContext<WorkflowDbContext>(o => new(o));
         await using var shared = fixture.CreateContext<SharedDbContext>(o => new(o));
         var now = new DateTime(2026, 11, 17, 8, 0, 0, DateTimeKind.Utc);
         var failedAt = now.AddMinutes(-1);
-        var id = await fixture.InsertAsync("shared.OutboxMessage", new { EventType = "AppointmentConfirmed",
+        // CHECKSUM: 59 cho Id kết thúc 003b; int.MinValue cho Id chứa 0080.
+        var id = await fixture.InsertAsync("shared.OutboxMessage", new { Id = Guid.Parse(eventId), EventType = "AppointmentConfirmed",
             AggregateType = "Appointment", Status = "Pending", RetryCount = attempts, CreatedAtUtc = now.AddDays(-1), ProcessedAtUtc = failedAt });
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
             { ["Outbox:RetryDelaySeconds"] = delay }).Build();

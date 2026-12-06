@@ -21,6 +21,54 @@ pipeline {
     CI_ENV = '.env.staging.ci'
   }
   stages {
+    stage('Test') {
+      steps {
+        // Toàn bộ test (cả SqlServerTests) chạy trong container SDK ghim tag, test đỏ thì dừng trước khi build và deploy.
+        // Test DB dùng SQL Server tạm: container và mạng riêng của build, mật khẩu sinh ngẫu nhiên, không mở cổng,
+        // xóa ở post. Không đụng DB Staging. Cùng image SQL với compose.yaml.
+        // Jenkins mount /var/jenkins_home cùng đường dẫn trên host nên Docker của host thấy $WORKSPACE.
+        sh '''#!/usr/bin/env bash
+          set -euo pipefail
+          NAME="ci-sql-$BUILD_NUMBER"
+          TAG=$(git rev-parse --short=12 HEAD)
+          export MSSQL_SA_PASSWORD="Aa1!$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \\n')"
+          docker network create "$NAME" >/dev/null
+          docker run -d --name "$NAME" --network "$NAME" --network-alias sql --memory 2g \
+            -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_MEMORY_LIMIT_MB=1536 -e MSSQL_SA_PASSWORD \
+            mcr.microsoft.com/mssql/server:2022-CU27-ubuntu-22.04 >/dev/null
+          ready=0
+          for _ in $(seq 40); do
+            if docker exec -e SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" "$NAME" \
+              /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -Q "SELECT 1" -b >/dev/null 2>&1; then ready=1; break; fi
+            sleep 3
+          done
+          [ "$ready" = 1 ] || { echo "SQL Server tạm không sẵn sàng sau 2 phút"; docker logs --tail 50 "$NAME"; exit 1; }
+
+          # Migrate DB test bằng đúng migration bundle của commit này; build-images.sh sau đó dùng lại cache.
+          docker build -q -f infrastructure/docker/backend.Dockerfile --target migrator \
+            -t "sh-local/smart-healthcare/migrator:$TAG" backend >/dev/null
+          export MIGRATION_CONNECTION="Server=sql;Database=SmartHealthcare_Test_Docker;User Id=sa;Password=$MSSQL_SA_PASSWORD;TrustServerCertificate=True"
+          # Bundle dựng host của Api nên cần thêm ConnectionStrings__SmartHealthcare (như migrator trong compose.dev.yaml).
+          export ConnectionStrings__SmartHealthcare="$MIGRATION_CONNECTION"
+          docker run --rm --network "$NAME" -e MIGRATION_CONNECTION -e ConnectionStrings__SmartHealthcare \
+            "sh-local/smart-healthcare/migrator:$TAG"
+
+          export ConnectionStrings__SmartHealthcareTest="$MIGRATION_CONNECTION"
+          docker run --rm --network "$NAME" --user "$(id -u):$(id -g)" -e ConnectionStrings__SmartHealthcareTest \
+            -e HOME=/tmp -e DOTNET_CLI_HOME=/tmp -e DOTNET_NOLOGO=1 -e NUGET_PACKAGES=/ws/.nuget-cache \
+            -v "$WORKSPACE:/ws" -w /ws/backend mcr.microsoft.com/dotnet/sdk:10.0.404 \
+            dotnet test SmartHealthcare.slnx -c Release 2>&1 | tee test.log
+          # Test bị bỏ qua nghĩa là không tới được DB test: coi là lỗi.
+          grep -q 'skipped:' test.log
+          if grep -Eq 'skipped: *[1-9]' test.log; then echo "Có test bị bỏ qua"; exit 1; fi
+        '''
+      }
+      post {
+        always {
+          sh 'docker rm -f "ci-sql-$BUILD_NUMBER" >/dev/null 2>&1 || true; docker network rm "ci-sql-$BUILD_NUMBER" >/dev/null 2>&1 || true'
+        }
+      }
+    }
     stage('Build và deploy') {
       steps {
         withCredentials([file(credentialsId: 'staging-env', variable: 'ENV_SRC')]) {

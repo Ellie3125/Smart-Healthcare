@@ -21,18 +21,22 @@ public sealed class OutboxAdministration(SharedDbContext shared, AuditLogWriter 
     public async Task<IReadOnlyList<OutboxException>> ListExceptionsAsync(DateTime staleBeforeUtc, int take, CancellationToken ct)
     {
         _options.Validate();
-        var messages = await shared.Set<OutboxMessage>().AsNoTracking()
-            .Where(x => x.Status == OutboxMessageStatus.Pending || x.Status == OutboxMessageStatus.Processing || x.Status == OutboxMessageStatus.DeadLetter)
-            .Where(x => x.Status == OutboxMessageStatus.DeadLetter
-            || (x.Status == OutboxMessageStatus.Pending && x.RetryCount > 0)
-            || (x.Status == OutboxMessageStatus.Processing && (x.ProcessedAtUtc ?? x.CreatedAtUtc) <= staleBeforeUtc))
-            .OrderBy(x => x.CreatedAtUtc).ThenBy(x => x.Id).Take(take)
-            .Select(x => new { x.Id, x.AggregateId, x.OperationId, x.Status, x.CreatedAtUtc, x.RetryCount, x.ProcessedAtUtc }).ToListAsync(ct);
-        return messages.Select(x => new OutboxException(x.Id, x.AggregateId, x.OperationId, x.Status.ToString(), x.CreatedAtUtc,
-            x.RetryCount, x.Status == OutboxMessageStatus.DeadLetter,
-            x.Status == OutboxMessageStatus.Pending && x.ProcessedAtUtc is { } lastFailure
-                // Match the dispatcher's existing exponent limit for unusually large retry counts.
-                ? lastFailure.AddSeconds(_options.RetryDelaySeconds * Math.Pow(2, Math.Min(x.RetryCount, 10) - 1)) : null)).ToArray();
+        var delay = _options.RetryDelaySeconds;
+        // Tính tại SQL Server để CHECKSUM(Id) và hạn retry khớp chính xác với dispatcher.
+        return await shared.Database.SqlQuery<OutboxException>($"""
+            SELECT TOP ({take}) [o].[Id], [o].[AggregateId], [o].[OperationId], [o].[Status], [o].[CreatedAtUtc], [o].[RetryCount],
+                CAST(CASE WHEN [o].[Status] = N'DeadLetter' THEN 1 ELSE 0 END AS bit) AS [CanRetry],
+                CASE WHEN [o].[Status] = N'Pending' THEN
+                    DATEADD(SECOND, {delay} * POWER(2, IIF([o].[RetryCount] > 10, 10, [o].[RetryCount]) - 1)
+                        + COALESCE(ABS(CONVERT(bigint, CHECKSUM([o].[Id]))) % NULLIF({delay}, 0), 0), [o].[ProcessedAtUtc])
+                END AS [NextRetryAtUtc]
+            FROM [shared].[OutboxMessage] AS [o]
+            WHERE [o].[Status] IN (N'Pending', N'Processing', N'DeadLetter')
+                AND ([o].[Status] = N'DeadLetter'
+                    OR ([o].[Status] = N'Pending' AND [o].[RetryCount] > 0)
+                    OR ([o].[Status] = N'Processing' AND COALESCE([o].[ProcessedAtUtc], [o].[CreatedAtUtc]) <= {staleBeforeUtc}))
+            ORDER BY [o].[CreatedAtUtc], [o].[Id]
+            """).ToListAsync(ct);
     }
 
     public async Task<OutboxRetryResult> RetryAsync(Guid id, Guid userId, string note, CancellationToken ct)

@@ -6,16 +6,26 @@ using Xunit;
 
 namespace SqlServerTests;
 
-// Kết nối tới DB test riêng SmartHealthcare_Test (giữ lâu dài, tạo bằng migration); mọi thay đổi nằm trong một transaction bị rollback.
+// DB test: SmartHealthcare_Test của trưởng nhóm (giữ dữ liệu), mỗi agent một DB riêng xóa sạch dữ liệu đầu mỗi lần chạy.
+// Test dùng OpenAsync chạy trong transaction bị rollback; test mở kết nối riêng thì commit thật và tự dọn.
 public sealed class TestDatabase : IAsyncDisposable
 {
     public const string DatabaseName = "SmartHealthcare_Test";
+    public const string ClaudeDatabaseName = "SmartHealthcare_Test_Claude";
+    public const string CodexDatabaseName = "SmartHealthcare_Test_Codex";
+    // Giai đoạn 2 (QA-06): DB trong SQL container của stack tạm, tạo mới mỗi lần chạy nên không cần reset.
+    public const string DockerDatabaseName = "SmartHealthcare_Test_Docker";
+    public const string DatabaseOverrideVariable = "SMARTHEALTHCARE_TEST_DB";
     public const int CheckViolation = 547;
     public const int UniqueIndexViolation = 2601;
 
-    private static readonly string? ConnectionString =
+    private static readonly string? ConfiguredConnectionString =
         Environment.GetEnvironmentVariable("ConnectionStrings__SmartHealthcareTest")
         ?? new ConfigurationBuilder().AddUserSecrets<TestDatabase>(optional: true).Build().GetConnectionString("SmartHealthcareTest");
+
+    private static readonly Lazy<string?> ConnectionString = new(PrepareConnectionString);
+    // Giữ mở suốt tiến trình: applock Shared báo "đang có tiến trình test dùng DB này", chặn tiến trình khác reset giữa chừng.
+    internal static SqlConnection? RunLock { get; private set; }
 
     private readonly SqlConnection _connection;
     private readonly SqlTransaction _transaction;
@@ -26,19 +36,86 @@ public sealed class TestDatabase : IAsyncDisposable
     /// <summary>Connection string tới DB test; bỏ qua test khi chưa đặt, báo lỗi khi trỏ sang DB khác.</summary>
     public static string RequiredConnectionString()
     {
-        Assert.SkipWhen(string.IsNullOrWhiteSpace(ConnectionString), "Chưa đặt ConnectionStrings:SmartHealthcareTest (user-secrets của project test)");
-
-        // Chặn chạy nhầm lên DB khác, nhất là DB SmartHealthcare.
-        EnsureTestDatabase(new SqlConnectionStringBuilder(ConnectionString).InitialCatalog);
-
-        return ConnectionString!;
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(ConfiguredConnectionString), "Chưa đặt ConnectionStrings:SmartHealthcareTest (user-secrets của project test)");
+        return ConnectionString.Value!;
     }
+
+    /// <summary>Tên DB theo người chạy: biến SMARTHEALTHCARE_TEST_DB, rồi Claude Code (CLAUDECODE=1), rồi DB trong chuỗi kết nối.</summary>
+    public static string SelectDatabase(string? overrideName, string? claudeCode, string configuredName) =>
+        !string.IsNullOrWhiteSpace(overrideName) ? overrideName.Trim()
+        : claudeCode == "1" ? ClaudeDatabaseName
+        : configuredName;
+
+    public static bool ResetsOnEachRun(string name) => name is ClaudeDatabaseName or CodexDatabaseName;
 
     public static void EnsureTestDatabase(string name)
     {
-        if (name is not (DatabaseName or "SmartHealthcare_Test_Codex"))
-            throw new InvalidOperationException("Chỉ được chạy SQL test trên SmartHealthcare_Test hoặc SmartHealthcare_Test_Codex.");
+        // Chặn chạy nhầm lên DB khác, nhất là DB SmartHealthcare.
+        if (name is not (DatabaseName or ClaudeDatabaseName or CodexDatabaseName or DockerDatabaseName))
+            throw new InvalidOperationException($"Chỉ được chạy SQL test trên {DatabaseName}, {ClaudeDatabaseName}, {CodexDatabaseName} hoặc {DockerDatabaseName}.");
     }
+
+    private static string? PrepareConnectionString()
+    {
+        if (string.IsNullOrWhiteSpace(ConfiguredConnectionString))
+            return null;
+        var builder = new SqlConnectionStringBuilder(ConfiguredConnectionString);
+        builder.InitialCatalog = SelectDatabase(Environment.GetEnvironmentVariable(DatabaseOverrideVariable),
+            Environment.GetEnvironmentVariable("CLAUDECODE"), builder.InitialCatalog);
+        EnsureTestDatabase(builder.InitialCatalog);
+        if (ResetsOnEachRun(builder.InitialCatalog))
+            ResetIfAloneAndHoldRunLock(builder.ConnectionString);
+        return builder.ConnectionString;
+    }
+
+    // Lần chạy đầu tiên trên DB của agent xóa sạch dữ liệu, giữ bảng và lịch sử migration (migration không chèn dữ liệu).
+    // Đang có tiến trình khác giữ applock Shared thì không reset, chỉ dùng chung.
+    private static void ResetIfAloneAndHoldRunLock(string connectionString)
+    {
+        var connection = new SqlConnection(connectionString);
+        connection.Open();
+        if (GetAppLock(connection, "Exclusive", timeoutMs: 0))
+        {
+            using (var wipe = new SqlCommand(WipeSql, connection) { CommandTimeout = 300 })
+                wipe.ExecuteNonQuery();
+            ReleaseAppLock(connection);
+        }
+        if (!GetAppLock(connection, "Shared", timeoutMs: 300_000))
+            throw new InvalidOperationException("Không lấy được khóa chạy test trên DB test sau 5 phút.");
+        RunLock = connection;
+    }
+
+    private static bool GetAppLock(SqlConnection connection, string mode, int timeoutMs)
+    {
+        using var command = new SqlCommand("sp_getapplock", connection) { CommandType = CommandType.StoredProcedure, CommandTimeout = 0 };
+        command.Parameters.AddWithValue("@Resource", "SmartHealthcare.TestRun");
+        command.Parameters.AddWithValue("@LockMode", mode);
+        command.Parameters.AddWithValue("@LockOwner", "Session");
+        command.Parameters.AddWithValue("@LockTimeout", timeoutMs);
+        var result = command.Parameters.Add("@Result", SqlDbType.Int);
+        result.Direction = ParameterDirection.ReturnValue;
+        command.ExecuteNonQuery();
+        return (int)result.Value >= 0;
+    }
+
+    private static void ReleaseAppLock(SqlConnection connection)
+    {
+        using var command = new SqlCommand("sp_releaseapplock", connection) { CommandType = CommandType.StoredProcedure };
+        command.Parameters.AddWithValue("@Resource", "SmartHealthcare.TestRun");
+        command.Parameters.AddWithValue("@LockOwner", "Session");
+        command.ExecuteNonQuery();
+    }
+
+    private const string WipeSql = """
+        DECLARE @sql nvarchar(max) = N'';
+        SELECT @sql += N'ALTER TABLE ' + QUOTENAME(s.name) + N'.' + QUOTENAME(t.name) + N' NOCHECK CONSTRAINT ALL;'
+        FROM sys.tables t JOIN sys.schemas s ON s.schema_id = t.schema_id;
+        SELECT @sql += N'DELETE FROM ' + QUOTENAME(s.name) + N'.' + QUOTENAME(t.name) + N';'
+        FROM sys.tables t JOIN sys.schemas s ON s.schema_id = t.schema_id WHERE t.name <> N'__EFMigrationsHistory';
+        SELECT @sql += N'ALTER TABLE ' + QUOTENAME(s.name) + N'.' + QUOTENAME(t.name) + N' WITH CHECK CHECK CONSTRAINT ALL;'
+        FROM sys.tables t JOIN sys.schemas s ON s.schema_id = t.schema_id;
+        EXEC sys.sp_executesql @sql;
+        """;
 
     public static async Task<TestDatabase> OpenAsync()
     {

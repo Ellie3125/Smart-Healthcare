@@ -49,6 +49,8 @@ public sealed class VerificationService(
         if (!string.IsNullOrWhiteSpace(query.SearchTerm))
         {
             var term = query.SearchTerm.Trim();
+            if (term.Length > StaffAdminService.MaxSearchTermLength)
+                return ServiceResult<PagedResult<VerificationItemDto>>.Failure(400, "Dữ liệu không hợp lệ", $"Từ khóa tìm kiếm tối đa {StaffAdminService.MaxSearchTermLength} ký tự.");
             baseQuery = baseQuery.Where(x =>
                 x.Patient.FullName.Contains(term) ||
                 x.Patient.PhoneNumber.Contains(term) ||

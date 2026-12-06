@@ -19,6 +19,7 @@ using Xunit;
 namespace IdentityPatients.Tests;
 
 /// <summary>Quy tắc của CLA-FIX-013: Admin (D5), ràng buộc thay 4 unique (Q7), 404 (D8), IUnitOfWork (D7), khóa JWT (D9).</summary>
+[Collection(IdentityDatabaseCollection.Name)]
 public sealed class IdentityRulesTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;

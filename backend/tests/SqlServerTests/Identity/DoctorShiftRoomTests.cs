@@ -8,6 +8,7 @@ using Xunit;
 
 namespace IdentityPatients.Tests;
 
+[Collection(IdentityDatabaseCollection.Name)]
 public sealed class DoctorShiftRoomTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;

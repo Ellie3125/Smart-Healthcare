@@ -1,9 +1,12 @@
+using System.Reflection;
 using Hangfire;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Scheduling.Application.CheckIn;
 using Scheduling.Application.Holds;
+using Shared.Abstractions;
 using Shared.Infrastructure.Outbox;
+using Shared.Infrastructure.Persistence.Enums;
 using SmartHealthcare.Worker;
 using Xunit;
 
@@ -11,6 +14,23 @@ namespace ArchitectureTests;
 
 public class WorkerHostTests
 {
+    [Fact]
+    public void Worker_registers_every_publishable_outbox_event()
+    {
+        var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Development });
+        builder.Services.AddWorkerServices(builder.Configuration, "Data Source=unused;Initial Catalog=unused");
+        using var host = builder.Build();
+        using var scope = host.Services.CreateScope();
+        var publisher = scope.ServiceProvider.GetRequiredService<IIntegrationEventPublisher>();
+        var map = Assert.IsType<Dictionary<EventType, AggregateType>>(publisher.GetType()
+            .GetField("Aggregates", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null));
+        // Email và alias Clinical được ghi bằng đường riêng, ngoài map publisher.
+        var publishable = map.Keys.Append(EventType.EmailVerificationRequested).Append(EventType.ResultPublished).ToHashSet();
+        var registered = host.Services.GetServices<OutboxEventRegistration>().Select(x => x.EventType).ToHashSet();
+
+        Assert.Empty(publishable.Except(registered));
+    }
+
     // Development bật ValidateOnBuild: service đăng ký trong Worker mà thiếu phụ thuộc thì host không dựng được (FIX-014).
     // Chỉ dựng DI, không khởi động hosted service nên không mở kết nối DB.
     [Fact]

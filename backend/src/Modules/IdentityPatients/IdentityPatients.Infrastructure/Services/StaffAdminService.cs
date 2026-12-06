@@ -23,6 +23,8 @@ public sealed class StaffAdminService(
     AuditLogWriter auditLog,
     IHttpContextAccessor? httpContextAccessor = null) : IStaffAdminService
 {
+    /// <summary>Cùng mức với từ khóa nhật ký thao tác (AdminReadEndpoints): chặn LIKE %...% với chuỗi dài.</summary>
+    public const int MaxSearchTermLength = 100;
     public const string AdminManagedByAdminCode = "AdminManagedByAdmin";
     public const string LastActiveAdminCode = "LastActiveAdmin";
     public const string ShiftAlreadyAssignedCode = "ShiftAlreadyAssigned";
@@ -431,6 +433,8 @@ public sealed class StaffAdminService(
         if (!string.IsNullOrWhiteSpace(searchTerm))
         {
             var term = searchTerm.Trim();
+            if (term.Length > MaxSearchTermLength)
+                return ServiceResult<IReadOnlyList<StaffAdminDto>>.Failure(400, "Dữ liệu không hợp lệ", $"Từ khóa tìm kiếm tối đa {MaxSearchTermLength} ký tự.");
             query = query.Where(x =>
                 x.Staff.FullName.Contains(term) ||
                 x.Staff.StaffCode.Contains(term) ||

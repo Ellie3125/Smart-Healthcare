@@ -21,7 +21,6 @@ internal sealed class IntegrationEventPublisher(SharedDbContext shared, OutboxWr
     {
         [EventType.PaymentVerified] = AggregateType.PaymentIntent,
         [EventType.TicketCheckedIn] = AggregateType.QueueTicket,
-        [EventType.EncounterOpened] = AggregateType.Encounter,
         [EventType.ResultPublished] = AggregateType.CLSResult,
         [EventType.AppointmentConfirmed] = AggregateType.Appointment,
         [EventType.AppointmentCancelled] = AggregateType.Appointment,
@@ -65,6 +64,9 @@ internal sealed class ProcessedEventStore(SharedDbContext shared, TimeProvider c
         await shared.SaveChangesAsync(ct);
         return true;
     }
+
+    public Task<bool> IsProcessedAsync(Guid eventId, string handlerName, CancellationToken ct) =>
+        shared.Set<ProcessedEvent>().AsNoTracking().AnyAsync(x => x.EventId == eventId && x.HandlerName == handlerName, ct);
 }
 
 /// <summary>Idempotency theo bộ ba khóa, khóa hàng UPDLOCK/HOLDLOCK để BE1 và BE2 tranh nhau tại DB (Giải pháp §4, DB-04).</summary>
