@@ -137,7 +137,9 @@ describe('Staff Web', () => {
       status: 409,
       data: { code: 'VERSION_CONFLICT', currentVersion: 9, detail: 'Đã sửa nơi khác' },
     }));
-    fireEvent.click(await screen.findByRole('button', { name: /Lưu nháp/i }));
+    const saveBtn = screen.getByRole('button', { name: /Lưu nháp/i });
+    await waitFor(() => expect(saveBtn).toBeEnabled());
+    fireEvent.click(saveBtn);
     expect(await screen.findByText(/Xung đột phiên bản dữ liệu \(409\)/i)).toBeInTheDocument();
   });
 
@@ -200,7 +202,9 @@ describe('Staff Web', () => {
       return { status: 200, data: {} };
     });
     renderStaff(<DoctorPage />);
-    fireEvent.click(await screen.findByRole('button', { name: /Lưu nháp/i }));
+    const saveBtn = screen.getByRole('button', { name: /Lưu nháp/i });
+    await waitFor(() => expect(saveBtn).toBeEnabled());
+    fireEvent.click(saveBtn);
     await waitFor(() => expect(sent).toBeDefined());
     expect(sent).toMatchObject({
       version: 'AAAAAAAAB9E=',
@@ -419,17 +423,46 @@ describe('Staff Web', () => {
     expect(await screen.findByText(/Tổng phân tích tế bào máu/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Bắt đầu khám/i }));
-    const finishBtn = await screen.findByRole('button', { name: /Xong lượt tại phòng/i });
+    const finishBtn = screen.getByRole('button', { name: /Xong lượt tại phòng/i });
+    await waitFor(() => expect(finishBtn).toBeEnabled());
     fireEvent.click(finishBtn);
 
-    await waitFor(() => expect(screen.getByText(/Chưa có bệnh nhân đang khám tại phòng/i)).toBeInTheDocument());
+    expect(await screen.findByText('Chưa có bệnh nhân')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Bắt đầu khám/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Xong lượt tại phòng/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Lưu nháp/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Phát hành hồ sơ/i })).toBeDisabled();
+    expect(screen.getByLabelText(/Triệu chứng cơ năng/i)).toBeDisabled();
+    expect(screen.getByRole('tab', { name: /Khám & ICD-10/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Chỉ định & KQ CLS/i })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: /Gọi bệnh nhân tiếp theo/i })).toBeEnabled());
 
-    // Bấm gọi lại khi hàng trống vẫn giữ thông báo 15 phút
+    // Bấm gọi lại khi hàng trống vẫn giữ thông báo 15 phút và giữ nguyên bố cục hai cột cố định
     fireEvent.click(screen.getByRole('button', { name: /Gọi bệnh nhân tiếp theo/i }));
     expect(
       (await screen.findAllByText('Chưa có bệnh nhân chờ. Hệ thống sẽ tự gọi người đầu tiên vào hàng trong 15 phút.')).length,
     ).toBeGreaterThan(0);
+    expect(screen.getByText('Chưa có bệnh nhân')).toBeInTheDocument();
+  });
+
+  it('UI-003: renders fixed two-column layout with disabled encounter controls when room is empty', async () => {
+    staffApiMock.override('GET', '/api/scheduling/staff/rooms/:roomId/queue', () => ({
+      data: { hasMore: false, items: [] },
+    }));
+    renderStaff(<DoctorPage />);
+    expect(await screen.findByText('Chưa có bệnh nhân')).toBeInTheDocument();
+    expect(screen.getByText('Điều phối phòng khám')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Gọi bệnh nhân tiếp theo/i })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /Bắt đầu khám/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Xong lượt tại phòng/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Lưu nháp/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Phát hành hồ sơ/i })).toBeDisabled();
+    expect(screen.getByLabelText(/Triệu chứng cơ năng/i)).toBeDisabled();
+    expect(screen.getByRole('tab', { name: /Khám & ICD-10/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Chỉ định & KQ CLS/i })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Kê đơn thuốc/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Đơn thuốc/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Lịch sử bổ sung/i })).not.toBeInTheDocument();
   });
 
   it('UI-004: callNextDoctorPatient does not fall back to another Called/InProgress ticket when queueTicketId is missing', async () => {
