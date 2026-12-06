@@ -1,6 +1,6 @@
 # Contract module Notifications (workflow)
 
-- contract_version: **v0.7**
+- contract_version: **v0.8**
 - Trạng thái: **Draft**, chờ trưởng nhóm duyệt (H-02).
 - Người giữ: Claude Code (ownership.md mục 1). Task: W2-03.
 - Mã nguồn: `backend/src/Modules/Notifications/Notifications.Contracts/IOperationTracker.cs`.
@@ -38,6 +38,8 @@ Nginx chặn `/hubs/staff` ở host công khai và `/hubs/patient`, `/hubs/publi
 
 Gọi số (W4-02, v0.4): handler `QueueCalled` trong Worker ghi `ProcessedEvent` rồi mới gửi (ngoài transaction, kiểu cố gắng). `QueueUpdated` tới AppUser người bấm và nhóm phòng, payload `{ eventId, roomId, queueTicketId, stationId, ticketNumber, displayNumber?, calledAtUtc }`; `DisplayBoardUpdated` tới màn hình chờ, payload chỉ `{ ticketNumber, sequenceNumber, displayNumber? }` (không PII). Client chống trùng bằng `eventId` và tải lại REST khi nhận sự kiện hoặc kết nối lại. Chưa gửi tới web bệnh nhân (cần danh sách tài khoản được xem hồ sơ từ Identity).
 
+Vé quay lại kích hoạt (QUE-001, v0.8): handler `ReturnTicketActivated` trong Worker ghi `ProcessedEvent` và thông báo bệnh nhân trong một transaction, rồi gửi kiểu cố gắng: `JourneyUpdated` tới mọi AppUser được xem hồ sơ bệnh nhân, `QueueUpdated` tới nhóm phòng; payload `{ eventId, roomId, queueTicketId, ticketNumber, activatedAtUtc }`, client tải lại REST.
+
 Lịch hẹn xác nhận/hủy (v0.6): handler `AppointmentConfirmed`/`AppointmentCancelled` trong Worker lưu thông báo bệnh nhân, ghi `ProcessedEvent` rồi gửi `AppointmentsUpdated` tới mọi AppUser được xem hồ sơ (`GetPatientAppUserIdsAsync`), payload `{ eventId, appointmentId, kind, serviceDate }` với `kind` là `AppointmentConfirmed` hoặc `AppointmentCancelled`; cùng payload gửi tới nhóm `reception` của `/hubs/staff` (`ToReceptionAsync`) để màn check-in tải lại. Phát lại sự kiện không gửi lần hai. Web bệnh nhân tải lại danh sách lịch khi nhận; trang kết quả VNPAY đọc vé của `appointmentId` để hiện ngày khám. Độ trễ từ IPN tới sự kiện phụ thuộc `Outbox:PollIntervalSeconds` của Worker (Shared, vòng lặp phát Outbox).
 
 Backplane: `ConnectionStrings:Redis` có giá trị thì Api (BE1, BE2) và Worker dùng Redis (`ChannelPrefix = SmartHealthcare`, `AbortOnConnectFail = false`: Redis chết Api vẫn khởi động, đặt lịch vẫn chạy); trống thì một instance không backplane (máy dev). Package `Microsoft.AspNetCore.SignalR.StackExchangeRedis` 10.0.15 (bản vá GHSA-wr8v-9x5q-ggcm).
@@ -56,7 +58,7 @@ Lưu bền trong `workflow.PatientNotification` (một dòng mỗi sự kiện �
 
 - Không body. 204; gọi lặp vẫn 204. 404 khi không có hoặc không còn quyền xem hồ sơ của thông báo.
 
-`Kind`: AppointmentConfirmed, AppointmentCancelled, DoctorChanged, ClsOrdered, ResultsAvailable, TicketCalled, ReturnTicketActivated. Đã nối handler cho AppointmentConfirmed, AppointmentCancelled; các loại khác có mẫu, nối khi luồng phát sự kiện tương ứng xong.
+`Kind`: AppointmentConfirmed, AppointmentCancelled, DoctorChanged, ClsOrdered, ResultsAvailable, TicketCalled, ReturnTicketActivated. Đã nối handler cho AppointmentConfirmed, AppointmentCancelled, TicketCalled (từ `QueueCalled`) và ReturnTicketActivated (từ sự kiện cùng tên, v0.8); các loại khác có mẫu, nối khi luồng phát sự kiện tương ứng xong. Câu chữ ReturnTicketActivated: "Đã đủ kết quả, mời quay lại phòng khám" / "Bạn đã được xếp vào hàng chờ của phòng khám ban đầu. Vui lòng quay lại phòng và chờ gọi số."
 
 ## 4. Lịch sử
 
@@ -69,3 +71,4 @@ Lưu bền trong `workflow.PatientNotification` (một dòng mỗi sự kiện �
 | v0.5 | 19/11/2026 | §3 thêm `displayNumber` (nullable, theo Scheduling v0.17) vào `QueueCalled`/`QueueUpdated`/`DisplayBoardUpdated` |
 | v0.6 | 19/11/2026 | §3 sự kiện `AppointmentsUpdated` trên `/hubs/patient` khi lịch xác nhận/hủy |
 | v0.7 | 19/11/2026 | §3 nhóm `reception` trên `/hubs/staff`, `ToReceptionAsync`; `AppointmentsUpdated` thêm `serviceDate` |
+| v0.8 | 06/12/2026 | §3 handler `ReturnTicketActivated`: thông báo bệnh nhân, `JourneyUpdated`, `QueueUpdated` tới phòng (theo Scheduling v0.18) |
