@@ -25,7 +25,7 @@ public static class PatientNotificationMessages
             PatientNotificationKind.ClsOrdered => ("Có chỉ định cận lâm sàng", "Vui lòng xem chỉ định và các khoản phí trong lượt khám.", "Clinical"),
             PatientNotificationKind.ResultsAvailable => ("Kết quả đã được phát hành", "Bạn có thể xem kết quả đã được bác sĩ kết luận.", "Clinical"),
             PatientNotificationKind.TicketCalled => ("Đã đến lượt của bạn", "Vui lòng đến phòng phục vụ để được hướng dẫn.", "Queue"),
-            PatientNotificationKind.ReturnTicketActivated => ("Vé quay lại đã được kích hoạt", "Vui lòng quay lại phòng khám theo hướng dẫn.", "Queue"),
+            PatientNotificationKind.ReturnTicketActivated => ("Đã đủ kết quả, mời quay lại phòng khám", "Bạn đã được xếp vào hàng chờ của phòng khám ban đầu. Vui lòng quay lại phòng và chờ gọi số.", "Queue"),
             _ => throw new InvalidOperationException("Unknown patient notification kind.")
         };
         return new(notification.Id, title, body, category, isRead ? "Read" : "Sent", notification.CreatedAtUtc, null);

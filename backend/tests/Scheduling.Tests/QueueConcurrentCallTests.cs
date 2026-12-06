@@ -17,13 +17,52 @@ public sealed class QueueConcurrentCallTests
         var ports = DispatchProxy.Create<IQueueStore, Ports>();
         var identity = DispatchProxy.Create<IIdentityPatientsModule, Ports>();
         var service = new QueueService(ports, DispatchProxy.Create<IUnitOfWork, Ports>(), DispatchProxy.Create<IClinicalModule, Ports>(),
-            identity, new Clock(), new QueuePolicy(2, TimeSpan.FromMinutes(30)));
+            identity, new Clock(), QueuePolicy.Default);
 
         var outcome = await service.CallNextAsync(new CallNext(Ports.Room, null, Guid.NewGuid()), TestContext.Current.CancellationToken);
 
         Assert.Equal(QueueResult.Called, outcome.Result);
         Assert.True(outcome.AlreadyCalled);
         Assert.Equal(Ports.Ticket, outcome.Ticket!.QueueTicketId);
+    }
+
+    // Bấm gọi gặp hàng trống: đánh dấu station chờ người rồi đọc lại hàng một lần; lệnh tự gọi không đánh dấu lại.
+    [Theory]
+    [InlineData(false, 1, 2)]
+    [InlineData(true, 0, 1)]
+    public async Task Empty_queue_arms_the_station_only_for_a_manual_call(bool autoCall, int arms, int listings)
+    {
+        var store = DispatchProxy.Create<IQueueStore, EmptyPorts>();
+        var service = new QueueService(store, DispatchProxy.Create<IUnitOfWork, EmptyPorts>(), DispatchProxy.Create<IClinicalModule, EmptyPorts>(),
+            DispatchProxy.Create<IIdentityPatientsModule, EmptyPorts>(), new Clock(), QueuePolicy.Default);
+
+        var outcome = await service.CallNextAsync(new CallNext(Ports.Room, null, Guid.NewGuid(), autoCall), TestContext.Current.CancellationToken);
+
+        Assert.Equal(QueueResult.QueueEmpty, outcome.Result);
+        Assert.Equal(arms, ((EmptyPorts)(object)store).Arms);
+        Assert.Equal(listings, ((EmptyPorts)(object)store).Listings);
+    }
+
+    public class EmptyPorts : DispatchProxy
+    {
+        public int Arms { get; private set; }
+        public int Listings { get; private set; }
+
+        protected override object? Invoke(MethodInfo? method, object?[]? args) => method!.Name switch
+        {
+            nameof(IIdentityPatientsModule.GetRoomAsync) => Task.FromResult<RoomDto?>(new(Ports.Room, "P1", "Test room", "Clinical", true)),
+            nameof(IQueueStore.ResolveStationAsync) => Task.FromResult(new StationLookup(Guid.NewGuid())),
+            nameof(IQueueStore.GetAllocatedTicketAsync) => Task.FromResult<CalledTicket?>(null),
+            nameof(IQueueStore.ListWaitingAsync) => Count(() => Listings++, Task.FromResult<IReadOnlyList<WaitingTicket>>([])),
+            nameof(IQueueStore.ArmAutoCallAsync) => Count(() => Arms++, Task.CompletedTask),
+            _ => throw new NotSupportedException(method.Name)
+        };
+
+        private static T Count<T>(Action increment, T result)
+        {
+            increment();
+            return result;
+        }
     }
 
     private sealed class Clock : IDbClock
@@ -45,7 +84,6 @@ public sealed class QueueConcurrentCallTests
             nameof(IQueueStore.GetAllocatedTicketAsync) => Task.FromResult(++_allocatedReads == 1 ? null
                 : new CalledTicket(Ticket, "001", 1, "InitialConsultation", "Called", Room, null, Guid.NewGuid(), null)),
             nameof(IQueueStore.ListWaitingAsync) => Task.FromResult<IReadOnlyList<WaitingTicket>>([]),
-            nameof(IQueueStore.CountRecentNewCallsAsync) => Task.FromResult(0),
             _ => throw new NotSupportedException(method.Name)
         };
     }

@@ -160,6 +160,45 @@ public sealed class QueueCalledRealtimeTests
         }
     }
 
+    // QUE-001: vé quay lại kích hoạt → một thông báo cho bệnh nhân, tín hiệu tải lại cho web bệnh nhân và màn hình phòng.
+    [Fact]
+    public async Task Return_ticket_activation_notifies_patient_and_room_once()
+    {
+        var ct = TestContext.Current.CancellationToken; var cs = TestDatabase.RequiredConnectionString();
+        var audience = new Audience();
+        await using var services = new ServiceCollection().AddSharedInfrastructure(cs).AddNotificationsInfrastructure(cs)
+            .AddUnitOfWorkParticipant<WorkflowDbContext>().AddSingleton<IIdentityPatientsModule>(audience).BuildServiceProvider();
+        var e = new ReturnTicketActivated(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            Guid.NewGuid(), "TEST-R001", DateTime.UtcNow, null);
+        var sends = new ConcurrentQueue<Delivery>();
+        async Task Deliver()
+        {
+            await using var scope = services.CreateAsyncScope();
+            await ActivatorUtilities.CreateInstance<Notifications.Infrastructure.PatientNotifications.ReturnTicketNotificationHandler>(scope.ServiceProvider,
+                new Recorder(scope.ServiceProvider.GetRequiredService<SharedDbContext>(), sends)).HandleAsync(e, ct);
+        }
+        try
+        {
+            await Deliver(); await Deliver();
+            Assert.Equal(audience.Ids.Order(), sends.Where(s => s.Target == "patient").Select(s => s.Recipient).Order());
+            Assert.All(sends.Where(s => s.Target == "patient"), s => Assert.Equal(RealtimeEvents.JourneyUpdated, s.EventName));
+            var room = Assert.Single(sends, s => s.Target == "room");
+            Assert.Equal(e.RoomId, room.Recipient); Assert.Equal(RealtimeEvents.QueueUpdated, room.EventName);
+            Assert.Equal(3, sends.Count);
+            await using var check = services.CreateAsyncScope();
+            var notification = Assert.Single(await check.ServiceProvider.GetRequiredService<WorkflowDbContext>().Set<PatientNotification>()
+                .Where(x => x.SourceEventId == e.EventId).ToListAsync(ct));
+            Assert.Equal(e.PatientId, notification.PatientId); Assert.Equal(e.QueueTicketId, notification.TargetEntityId);
+            Assert.Equal(Notifications.Domain.Enums.PatientNotificationKind.ReturnTicketActivated, notification.Kind);
+        }
+        finally
+        {
+            await using var scope = services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<SharedDbContext>().Set<ProcessedEvent>().Where(x => x.EventId == e.EventId).ExecuteDeleteAsync(ct);
+            await scope.ServiceProvider.GetRequiredService<WorkflowDbContext>().Set<PatientNotification>().Where(x => x.SourceEventId == e.EventId).ExecuteDeleteAsync(ct);
+        }
+    }
+
     private sealed class Audience : IIdentityPatientsModule
     {
         public Guid RoomId { get; set; }

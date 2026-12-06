@@ -72,15 +72,14 @@ internal sealed class SqlQueueStore(SchedulingDbContext db, IDbClock clock, Audi
             .ToListAsync(ct);
     }
 
-    public async Task<int> CountRecentNewCallsAsync(Guid roomId, DateTime nowUtc, int limit, CancellationToken ct)
+    public async Task ArmAutoCallAsync(Guid stationId, Guid userId, CancellationToken ct)
     {
-        var start = StartOfVietnamDayUtc(nowUtc);
-        var recent = await db.Set<QueueTicket>().AsNoTracking()
-            // Vé được gọi hôm nay đều vào hàng hôm nay (trừ vé quay lại kích hoạt hôm trước rồi gọi hôm nay: chỉ lệch bộ đếm trộn nhóm).
-            .Where(t => t.TargetRoomId == roomId && t.QueuedAtUtc >= start && t.CalledAtUtc >= start)
-            .OrderByDescending(t => t.CalledAtUtc).ThenByDescending(t => t.Id).Take(limit)
-            .Select(t => t.TicketType).ToListAsync(ct);
-        return recent.TakeWhile(x => x != TicketType.ReturnConsultation).Count();
+        // Tài khoản phòng: Worker không dựng lại được ngữ cảnh phiên thiết bị để ghi audit khi tự gọi, nên không đánh dấu.
+        if (roomAudit is { IsRoomAccount: true }) return;
+        var now = await clock.GetUtcNowAsync(ct);
+        await db.Set<ServiceStation>()
+            .Where(s => s.Id == stationId && s.IsActive && !db.Set<ActiveStationAllocation>().Any(a => a.StationId == stationId))
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.AwaitingCallSinceUtc, now).SetProperty(x => x.AwaitingCallByUserId, userId), ct);
     }
 
     public async Task<QueueOutcome> TryAllocateAsync(Allocate c, CancellationToken ct)
@@ -119,6 +118,10 @@ internal sealed class SqlQueueStore(SchedulingDbContext db, IDbClock clock, Audi
             StationId = c.StationId, CurrentPatientId = c.PatientId, CurrentTicketId = c.TicketId, AllocatedAtUtc = now,
         });
         await db.SaveChangesAsync(ct);
+        // Station đã có người: hết chờ người.
+        await db.Set<ServiceStation>().Where(s => s.Id == c.StationId && s.AwaitingCallSinceUtc != null)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.AwaitingCallSinceUtc, (DateTime?)null)
+                .SetProperty(x => x.AwaitingCallByUserId, (Guid?)null), ct);
         await AuditAsync(c.TicketId, c.PerformedByUserId, QueueStatus.Waiting, QueueStatus.Called, now, ct);
         var called = await GetTicketAsync(c.TicketId, ct);
         await publisher.PublishAsync(new QueueCalled(Guid.CreateVersion7(), called.QueueTicketId, called.EncounterId, c.PatientId,

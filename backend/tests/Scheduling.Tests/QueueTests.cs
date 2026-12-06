@@ -44,30 +44,30 @@ public sealed class QueueTests
     private static WaitingTicket Ticket(TicketType type, int sequence, int minutesAgo) =>
         new(Guid.NewGuid(), Guid.NewGuid(), type, sequence, Now.AddMinutes(-minutesAgo));
 
-    [Theory]
-    [InlineData(0, TicketType.InitialConsultation)]
-    [InlineData(1, TicketType.InitialConsultation)]
-    [InlineData(2, TicketType.ReturnConsultation)]
-    public void Fairness_mixes_two_new_then_one_return(int newStreak, TicketType expectedFirst)
+    [Fact]
+    public void Fairness_serves_initial_consultations_before_returns()
     {
+        // Kịch bản D/B (chốt 06/12/2026): B quay lại chờ trước D khám đầu, chưa quá ngưỡng → gọi D trước.
         var waiting = new[] { Ticket(TicketType.ReturnConsultation, 1, 5), Ticket(TicketType.InitialConsultation, 7, 3),
             Ticket(TicketType.InitialConsultation, 6, 2) };
 
-        var order = QueueFairness.Order(waiting, newStreak, Now, QueuePolicy.Default).ToList();
+        var order = QueueFairness.Order(waiting, Now, QueuePolicy.Default).ToList();
 
-        Assert.Equal(expectedFirst, order[0].TicketType);
-        // Trong nhóm mới giữ thứ tự số cấp lúc check in, không theo giờ phát.
-        Assert.Equal(new[] { 6, 7 }, order.Where(x => x.TicketType != TicketType.ReturnConsultation).Select(x => x.SequenceNumber));
+        // Trong nhóm mới giữ thứ tự số cấp lúc check in, không theo giờ phát; nhóm quay lại xếp sau.
+        Assert.Equal(new[] { 6, 7, 1 }, order.Select(x => x.SequenceNumber));
+        Assert.Equal(TicketType.ReturnConsultation, order[^1].TicketType);
     }
 
     [Fact]
-    public void Fairness_serves_a_group_waiting_past_the_threshold_first()
+    public void Fairness_serves_a_return_waiting_past_the_threshold_and_longer_first()
     {
         var starvedReturn = new[] { Ticket(TicketType.ReturnConsultation, 1, 25), Ticket(TicketType.InitialConsultation, 1, 10) };
-        var starvedNew = new[] { Ticket(TicketType.ReturnConsultation, 1, 5), Ticket(TicketType.InitialConsultation, 1, 30) };
+        var newWaitedLonger = new[] { Ticket(TicketType.ReturnConsultation, 1, 25), Ticket(TicketType.InitialConsultation, 1, 30) };
+        var bothUnderThreshold = new[] { Ticket(TicketType.ReturnConsultation, 1, 19), Ticket(TicketType.InitialConsultation, 1, 1) };
 
-        Assert.Equal(TicketType.ReturnConsultation, QueueFairness.Order(starvedReturn, 0, Now, QueuePolicy.Default).First().TicketType);
-        Assert.Equal(TicketType.InitialConsultation, QueueFairness.Order(starvedNew, 2, Now, QueuePolicy.Default).First().TicketType);
+        Assert.Equal(TicketType.ReturnConsultation, QueueFairness.Order(starvedReturn, Now, QueuePolicy.Default).First().TicketType);
+        Assert.Equal(TicketType.InitialConsultation, QueueFairness.Order(newWaitedLonger, Now, QueuePolicy.Default).First().TicketType);
+        Assert.Equal(TicketType.InitialConsultation, QueueFairness.Order(bothUnderThreshold, Now, QueuePolicy.Default).First().TicketType);
     }
 
     [Fact]
@@ -75,7 +75,7 @@ public sealed class QueueTests
     {
         var onlyReturn = new[] { Ticket(TicketType.ReturnConsultation, 2, 1), Ticket(TicketType.ReturnConsultation, 1, 2) };
 
-        Assert.Equal(new[] { 1, 2 }, QueueFairness.Order(onlyReturn, 0, Now, QueuePolicy.Default).Select(x => x.SequenceNumber));
+        Assert.Equal(new[] { 1, 2 }, QueueFairness.Order(onlyReturn, Now, QueuePolicy.Default).Select(x => x.SequenceNumber));
     }
 
     // W3-08: tài khoản phòng chỉ thao tác vé/phòng của RoomId trong token; vai trò không gọi số bị 403.
@@ -130,7 +130,7 @@ public sealed class QueueTests
         public Task<StationLookup> ResolveStationAsync(Guid roomId, Guid? stationId, string roomName, CancellationToken ct) => Task.FromResult(new StationLookup(Guid.NewGuid()));
         public Task<CalledTicket?> GetAllocatedTicketAsync(Guid stationId, CancellationToken ct) => Task.FromResult<CalledTicket?>(Ticket(OwnTicket));
         public Task<IReadOnlyList<WaitingTicket>> ListWaitingAsync(Guid roomId, DateTime nowUtc, CancellationToken ct) => throw new NotSupportedException();
-        public Task<int> CountRecentNewCallsAsync(Guid roomId, DateTime nowUtc, int limit, CancellationToken ct) => throw new NotSupportedException();
+        public Task ArmAutoCallAsync(Guid stationId, Guid userId, CancellationToken ct) => throw new NotSupportedException();
         public Task<QueueOutcome> TryAllocateAsync(Allocate command, CancellationToken ct) => throw new NotSupportedException();
     }
 }
