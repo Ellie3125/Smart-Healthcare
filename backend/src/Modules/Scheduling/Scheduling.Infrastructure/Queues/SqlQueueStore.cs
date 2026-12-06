@@ -56,12 +56,17 @@ internal sealed class SqlQueueStore(SchedulingDbContext db, IDbClock clock, Audi
 
     public static string DefaultStationCode(Guid roomId) => $"DEFAULT-{roomId:N}";
 
-    public Task<CalledTicket?> GetAllocatedTicketAsync(Guid stationId, CancellationToken ct) =>
-        db.Set<ActiveStationAllocation>().AsNoTracking().Where(a => a.StationId == stationId)
+    // Giữ station/bệnh nhân chỉ có hiệu lực trong ngày khám (giờ Việt Nam): vé gọi từ ngày trước mà không bấm Xong
+    // không còn chặn ngày hôm nay; TryAllocateAsync dọn các dòng giữ cũ đó khi cấp vé mới.
+    public async Task<CalledTicket?> GetAllocatedTicketAsync(Guid stationId, CancellationToken ct)
+    {
+        var start = StartOfVietnamDayUtc(await clock.GetUtcNowAsync(ct));
+        return await db.Set<ActiveStationAllocation>().AsNoTracking().Where(a => a.StationId == stationId && a.AllocatedAtUtc >= start)
             .Join(db.Set<QueueTicket>(), a => a.CurrentTicketId, t => t.Id, (a, t) => t)
             .Select(t => new CalledTicket(t.Id, t.TicketNumber, t.SequenceNumber, t.TicketType.ToString(),
                 t.QueueStatus.ToString(), t.TargetRoomId, t.TargetStationId, t.EncounterId, t.CalledAtUtc))
             .SingleOrDefaultAsync(ct);
+    }
 
     public async Task<IReadOnlyList<WaitingTicket>> ListWaitingAsync(Guid roomId, DateTime nowUtc, CancellationToken ct)
     {
@@ -77,8 +82,10 @@ internal sealed class SqlQueueStore(SchedulingDbContext db, IDbClock clock, Audi
         // Tài khoản phòng: Worker không dựng lại được ngữ cảnh phiên thiết bị để ghi audit khi tự gọi, nên không đánh dấu.
         if (roomAudit is { IsRoomAccount: true }) return;
         var now = await clock.GetUtcNowAsync(ct);
+        var start = StartOfVietnamDayUtc(now);
         await db.Set<ServiceStation>()
-            .Where(s => s.Id == stationId && s.IsActive && !db.Set<ActiveStationAllocation>().Any(a => a.StationId == stationId))
+            .Where(s => s.Id == stationId && s.IsActive
+                && !db.Set<ActiveStationAllocation>().Any(a => a.StationId == stationId && a.AllocatedAtUtc >= start))
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.AwaitingCallSinceUtc, now).SetProperty(x => x.AwaitingCallByUserId, userId), ct);
     }
 
@@ -90,6 +97,7 @@ internal sealed class SqlQueueStore(SchedulingDbContext db, IDbClock clock, Audi
         if (!await db.Set<ServiceStation>().FromSql($"SELECT * FROM scheduling.ServiceStation WITH (UPDLOCK,HOLDLOCK) WHERE Id={c.StationId}")
                 .AsNoTracking().AnyAsync(s => s.RoomId == c.RoomId && s.IsActive, ct))
             return new(QueueResult.StationNotFound);
+        await ReleasePreviousDayHoldsAsync(c.StationId, c.PatientId, ct);
         if (await db.Set<ActiveStationAllocation>().AnyAsync(a => a.StationId == c.StationId, ct))
             return new(QueueResult.StationBusy);
         if (await db.Set<ActivePatientEngagement>().AnyAsync(e => e.PatientId == c.PatientId, ct))
@@ -248,6 +256,21 @@ internal sealed class SqlQueueStore(SchedulingDbContext db, IDbClock clock, Audi
     internal static string StationLock(Guid id) => $"scheduling:station:{id:N}";
 
     private Task LockAsync(string resource, CancellationToken ct) => db.AppLockAsync(resource, ct);
+
+    // Dòng giữ station hoặc giữ bệnh nhân bắt đầu trước đầu ngày hôm nay là của vé đã gọi mà không bấm Xong:
+    // xóa cả cặp (allocation + engagement của cùng vé). Vé cũ giữ nguyên trạng thái; danh sách hôm nay đã lọc theo ngày.
+    private async Task ReleasePreviousDayHoldsAsync(Guid stationId, Guid patientId, CancellationToken ct)
+    {
+        var start = StartOfVietnamDayUtc(await clock.GetUtcNowAsync(ct));
+        var staleTickets = await db.Set<ActiveStationAllocation>()
+            .Where(a => a.StationId == stationId && a.AllocatedAtUtc < start).Select(a => a.CurrentTicketId)
+            .Concat(db.Set<ActivePatientEngagement>()
+                .Where(e => e.PatientId == patientId && e.AcquiredAtUtc < start).Select(e => e.CurrentTicketId))
+            .Distinct().ToListAsync(ct);
+        if (staleTickets.Count == 0) return;
+        await db.Set<ActiveStationAllocation>().Where(a => staleTickets.Contains(a.CurrentTicketId)).ExecuteDeleteAsync(ct);
+        await db.Set<ActivePatientEngagement>().Where(e => staleTickets.Contains(e.CurrentTicketId)).ExecuteDeleteAsync(ct);
+    }
 
     private async Task<bool> HasPaymentAsync(QueueTicket ticket, CancellationToken ct) =>
         ticket.TicketType != TicketType.CLS || (ticket.ServiceOrderItemId is { } item
