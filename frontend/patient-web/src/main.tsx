@@ -4,9 +4,11 @@ import { BrowserRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from './App';
 import { AuthProvider } from './contexts/AuthContext';
-import { ToastProvider } from './shared/ui';
+import { ToastProvider, syncBrandFavicon } from './shared/ui';
 import './index.css';
 import './shared/styles/tokens.css';
+
+syncBrandFavicon();
 
 const queryClient = new QueryClient({
   defaultOptions: {

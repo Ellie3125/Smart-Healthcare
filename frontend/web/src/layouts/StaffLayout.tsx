@@ -6,7 +6,7 @@ import { apiClient } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
 import { createStaffRealtimeConnection } from '../shared/lib/signalr';
 import { onRoomSessionReplaced } from '../shared/lib/http';
-import { useToast } from '../shared/ui';
+import { BrandLogo, useToast } from '../shared/ui';
 import { ROLE_MENUS } from './menus';
 
 const sidebarBackgroundModules = import.meta.glob('../background/*.{png,jpg,jpeg,webp,avif,svg}', {
@@ -112,9 +112,7 @@ export const StaffLayout: React.FC = () => {
         {/* Brand */}
         <div className="px-4 flex items-center justify-between gap-2.5 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center text-on-primary shrink-0 shadow-sm">
-              <span className="material-symbols-outlined text-[24px]">local_hospital</span>
-            </div>
+            <BrandLogo size="md" />
             <div className="flex flex-col min-w-0">
               <span className="font-headline-sm text-headline-sm text-on-surface truncate leading-tight">
                 Smart Healthcare

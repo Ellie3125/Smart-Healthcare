@@ -1,4 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <rect width="64" height="64" rx="16" fill="#0F766E"/>
-  <path d="M27 16C27 14.8954 27.8954 14 29 14H35C36.1046 14 37 14.8954 37 16V27H48C49.1046 27 50 27.8954 50 29V35C50 36.1046 49.1046 37 48 37H37V48C37 49.1046 36.1046 50 35 50H29C27.8954 50 27 49.1046 27 48V37H16C14.8954 37 14 36.1046 14 35V29C14 27.8954 14.8954 27 16 27H27V16Z" fill="#FFFFFF"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="shc-bg" x1="12" y1="8" x2="116" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#049660" />
+      <stop offset="55%" stop-color="#006a41" />
+      <stop offset="100%" stop-color="#004d2f" />
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="30" fill="url(#shc-bg)" />
+  <circle cx="96" cy="30" r="6.5" fill="#8ef8bb" />
+  <rect x="50" y="24" width="28" height="80" rx="9" fill="#ffffff" />
+  <rect x="24" y="50" width="80" height="28" rx="9" fill="#ffffff" />
+  <path
+    d="M31 64H45.5L52.5 49L60.5 79L69 45.5L76 69L81.5 64H96"
+    stroke="#006a41"
+    stroke-width="5.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
 </svg>
