@@ -45,6 +45,8 @@ public static class WorkerServices
             .AddSharedInfrastructure(connectionString)
             .AddSchedulingInfrastructure(connectionString)
             .AddNotificationsInfrastructure(connectionString)
+            // Sau Notifications: handler chạy theo thứ tự đăng ký, thông báo vé quay lại đi trước lệnh tự gọi (QUE-001).
+            .AddSchedulingAutoCall()
             // Job cuối ngày CLS và kết thúc phiên đọc trạng thái Encounter qua IClinicalModule.
             .AddClinicalInfrastructure(connectionString)
             .AddUnitOfWorkParticipant<Clinical.Infrastructure.Persistence.ClinicalDbContext>()
@@ -70,7 +72,7 @@ public static class WorkerServices
             .AddOutboxEvent<AppointmentConfirmed>()
             // Billing tạo yêu cầu hoàn phí khám khi hủy lịch được hoàn (RefundService); module khác chỉ đăng ký handler.
             .AddOutboxEvent<AppointmentCancelled>()
-            // Check-in phát TicketCheckedIn; Clinical không có handler (Q1), dispatcher vẫn phải nhận để bản ghi không kẹt Pending.
+            // Check-in phát TicketCheckedIn; Clinical không có handler (Q1). Scheduling tự gọi nếu phòng đang chờ người (QUE-001).
             .AddOutboxEvent<TicketCheckedIn>()
             // Gọi số (W4-02): handler Notifications đẩy QueueUpdated/DisplayBoardUpdated qua SignalR.
             .AddOutboxEvent<QueueCalled>()
@@ -78,7 +80,7 @@ public static class WorkerServices
             .AddOutboxEvent<ClsTicketCancelled>()
             // Phòng CLS trả kết quả: Scheduling kích hoạt vé quay lại khi đủ kết quả của đợt (W3-06).
             .AddOutboxEvent<Clinical.Contracts.ResultPublished>()
-            // Vé quay lại đã kích hoạt; chưa có handler, dispatcher nhận để bản ghi không kẹt Pending.
+            // Vé quay lại đã kích hoạt: Notifications báo bệnh nhân và màn hình phòng; Scheduling tự gọi nếu phòng đang chờ người (QUE-001).
             .AddOutboxEvent<ReturnTicketActivated>()
             // Admin đổi bác sĩ của phiên (W3-12); chưa có handler, dispatcher nhận để bản ghi không kẹt Pending.
             .AddOutboxEvent<AppointmentDoctorChanged>()

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { apiClient } from '../api/client';
 import { LoginResponse } from '../types/auth';
+import { BrandLogo } from '../shared/ui';
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
@@ -117,21 +118,7 @@ export const LoginPage: React.FC = () => {
             <div>
               {/* Brand Header */}
               <div className="flex items-center gap-3">
-                <div className="relative w-11 h-11 rounded-xl bg-surface-container-lowest flex items-center justify-center shadow-sm">
-                      <svg
-                        className="w-7 h-7 text-[#006a41]"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth="2.2"
-                        viewBox="0 0 32 32"
-                      >
-                        <circle className="text-[#006a41] stroke-[2]" cx="16" cy="16" r="14" />
-                        <path className="text-[#D32F2F] stroke-[3]" d="M16 9v14" />
-                        <path className="text-[#D32F2F] stroke-[3]" d="M9 16h14" />
-                      </svg>
-                    </div>
+                <BrandLogo size="lg" />
                     <div>
                       <span className="block font-headline-sm text-headline-sm font-bold text-[#1C2B24] tracking-tight">
                         Smart Healthcare
@@ -284,9 +271,7 @@ export const LoginPage: React.FC = () => {
               <section className="lg:col-span-7 bg-surface-container-lowest p-6 sm:p-10 lg:p-12 flex flex-col justify-center">
                 {/* Mobile Logo Header */}
                 <div className="flex lg:hidden items-center gap-2.5 mb-6 pb-4 border-b border-outline-variant/25">
-                  <div className="w-9 h-9 rounded-xl bg-surface-container-low flex items-center justify-center">
-                    <span className="material-symbols-outlined text-primary text-[22px]">local_hospital</span>
-                  </div>
+                  <BrandLogo size="md" className="w-9 h-9" />
                   <div>
                     <span className="font-headline-sm text-headline-sm font-extrabold text-on-surface">Smart Healthcare</span>
                     <span className="block text-[11px] text-on-surface-variant">Phòng khám Đa khoa Tiêu chuẩn Quốc tế</span>
@@ -372,7 +357,7 @@ export const LoginPage: React.FC = () => {
                             setIdentityError('Vui lòng nhập tên đăng nhập hoặc mã tài khoản.');
                           }
                         }}
-                        placeholder="admin01, letan01, bacsi01, phong_xq01..."
+                        placeholder="Nhập tên đăng nhập"
                         required
                         type="text"
                       />

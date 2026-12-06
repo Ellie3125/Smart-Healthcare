@@ -3,6 +3,7 @@ import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { apiClient } from '../api/client';
 import { LoginResponse } from '../types/auth';
+import { BrandLogo } from '../shared/ui';
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
@@ -86,9 +87,7 @@ export const LoginPage: React.FC = () => {
         <div className="absolute -bottom-24 -left-24 w-80 h-80 rounded-full bg-[#9ef5c0]/15 blur-3xl pointer-events-none" />
 
         <div className="relative z-10 flex items-center gap-3">
-          <div className="w-11 h-11 rounded-xl bg-white/15 backdrop-blur-md flex items-center justify-center">
-            <span className="material-symbols-outlined text-[26px] text-white">local_hospital</span>
-          </div>
+          <BrandLogo size="lg" surface="dark" />
           <div>
             <p className="font-headline-sm text-lg font-bold tracking-tight">Smart Healthcare</p>
             <p className="text-xs text-[#9ef5c0]">Phòng khám Ngoại trú Chuẩn Quốc tế</p>
@@ -142,9 +141,7 @@ export const LoginPage: React.FC = () => {
       <div className="lg:col-span-6 flex flex-col justify-center items-center p-4 sm:p-8 lg:p-12">
         <div className="w-full max-w-md bg-surface-container-lowest rounded-2xl border border-surface-container-highest/70 shadow-[0_8px_32px_rgba(15,31,24,0.06)] p-6 sm:p-9">
           <div className="text-center mb-7">
-            <div className="w-14 h-14 rounded-2xl bg-surface-container-low flex items-center justify-center text-primary mx-auto mb-3.5 shadow-sm">
-              <span className="material-symbols-outlined text-[30px]">local_hospital</span>
-            </div>
+            <BrandLogo size="xl" className="mx-auto mb-3.5" />
             <h1 className="text-2xl font-bold text-on-surface tracking-tight">Đăng nhập Smart Healthcare</h1>
             <p className="text-sm text-on-surface-variant mt-1">
               Cổng dịch vụ y tế trực tuyến cho bệnh nhân &amp; người thân
@@ -182,7 +179,7 @@ export const LoginPage: React.FC = () => {
                       setUserNameError('Vui lòng nhập tên đăng nhập.');
                     }
                   }}
-                  placeholder="Ví dụ: patient01"
+                  placeholder="Nhập tên đăng nhập"
                   className={`w-full h-11 pl-11 pr-3.5 rounded-xl border bg-surface-container-low/55 text-sm text-on-surface placeholder:text-outline transition-colors focus:outline-none focus:bg-white focus:ring-2 ${
                     userNameError
                       ? 'border-error focus:ring-error/20 focus:border-error'

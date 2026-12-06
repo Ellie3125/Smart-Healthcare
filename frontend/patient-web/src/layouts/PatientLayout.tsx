@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { assistantApi } from '../api/assistantApi';
 import { useAuth } from '../hooks/useAuth';
+import { BrandLogo } from '../shared/ui';
 
 const PATIENT_NAV_ITEMS = [
   { to: '/booking', label: 'Đặt lịch', shortLabel: 'Đặt lịch', icon: CalendarPlus },
@@ -89,9 +90,7 @@ export const PatientLayout: React.FC = () => {
             </button>
 
             <Link to="/booking" className="flex items-center gap-2 shrink-0 group focus:outline-none">
-              <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center text-on-primary shadow-sm">
-                <span className="material-symbols-outlined text-[24px]">local_hospital</span>
-              </div>
+              <BrandLogo size="md" />
               <div className="flex flex-col">
                 <span className="font-headline-sm text-headline-sm text-primary leading-tight font-semibold tracking-tight whitespace-nowrap">
                   Smart Healthcare
@@ -314,9 +313,7 @@ export const PatientLayout: React.FC = () => {
           <div className="grid grid-cols-1 md:grid-cols-4 gap-8 pb-8">
             <div className="md:col-span-2 flex flex-col gap-3">
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center text-on-primary">
-                  <span className="material-symbols-outlined text-[20px]">local_hospital</span>
-                </div>
+                <BrandLogo size="sm" />
                 <span className="font-headline-sm text-headline-sm text-primary font-semibold">
                   Smart Healthcare Vietnam
                 </span>
