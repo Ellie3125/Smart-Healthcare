@@ -3,6 +3,9 @@ using Billing.Domain.Enums;
 using Billing.Infrastructure.Persistence;
 using IdentityPatients.Application.Common;
 using IdentityPatients.Contracts;
+using IdentityPatients.Domain.Entities;
+using IdentityPatients.Domain.Enums;
+using IdentityPatients.Infrastructure.Persistence;
 using IdentityPatients.Infrastructure.Seed;
 using Microsoft.EntityFrameworkCore;
 using Scheduling.Application.DoctorDays;
@@ -17,7 +20,8 @@ namespace SmartHealthcare.Api;
 /// Cách seed duy nhất của hệ thống: <c>dotnet SmartHealthcare.Api.dll seed</c> (máy dev: <c>dotnet run -- seed</c>;
 /// Compose: <c>docker compose run --rm api seed</c>). Chạy một lần sau migration rồi thoát, Api không tự seed khi khởi động.
 /// Tạo dữ liệu GIẢ LẬP cho dev/Staging: tài khoản, chuyên khoa, cấp bậc, phòng (Identity), dịch vụ CLS + phòng thực hiện
-/// + vị trí phục vụ (Scheduling), bảng giá phí khám và CLS (Billing), lịch trực 7 ngày tới cho bác sĩ demo.
+/// + vị trí phục vụ (Scheduling), bảng giá phí khám và CLS (Billing), lịch trực 7 ngày tới cho bác sĩ demo; 7 ngày đó
+/// nhận đặt lịch, check-in và có ca trực cả ngày để test bất cứ giờ nào (<see cref="OpenAllDayForTestingAsync"/>).
 /// Chạy lại nhiều lần chỉ thêm phần còn thiếu, không mở lại ngày admin đã đóng. Từ chối chạy ở Production.
 /// </summary>
 public static class SeedCommand
@@ -62,6 +66,50 @@ public static class SeedCommand
 
     public static bool IsRequested(string[] args) => args.Length == 1 && args[0] == Name;
 
+    /// <summary>
+    /// Dữ liệu test (trưởng nhóm chốt 07/12/2026), không đổi luật trong code (mặc định 09:30, 11:00, khóa đổi/hủy 05:00):
+    /// trong <see cref="DaysAhead"/> ngày từ <paramref name="today"/> (giờ Việt Nam), ngày trực đang mở nhận đặt lịch và check-in
+    /// tới hết ngày; mỗi người đã có ca trực (lấy phòng và vai trò trưởng ca của ca gần nhất) có ca cả ngày mỗi ngày.
+    /// Ngày đã đóng và ngày admin mở sau này giữ luật mặc định. Chạy lại chỉ ghi đè cùng giá trị.
+    /// </summary>
+    public static async Task OpenAllDayForTestingAsync(SchedulingDbContext scheduling, IdentityPatientsDbContext identity,
+        DateOnly today, CancellationToken ct)
+    {
+        var lastDate = today.AddDays(DaysAhead - 1);
+        foreach (var quota in await scheduling.Set<DoctorDayQuota>()
+                     .Where(x => x.IsOpen && x.ServiceDate >= today && x.ServiceDate <= lastDate).ToListAsync(ct))
+        {
+            quota.BookingCutoffTimeUtc = StartOfDayUtc(quota.ServiceDate.AddDays(1));
+            quota.CheckInDeadlineUtc = StartOfDayUtc(quota.ServiceDate.AddDays(1));
+        }
+        await scheduling.SaveChangesAsync(ct);
+
+        var latestPerStaff = (await identity.StaffShiftAssignments.AsNoTracking().ToListAsync(ct))
+            .GroupBy(x => x.StaffId).Select(g => g.OrderByDescending(x => x.ShiftDate).First()).ToList();
+        var shifts = await identity.StaffShiftAssignments.Where(x => x.ShiftDate >= today && x.ShiftDate <= lastDate).ToListAsync(ct);
+        foreach (var latest in latestPerStaff)
+        {
+            for (var date = today; date <= lastDate; date = date.AddDays(1))
+            {
+                var shift = shifts.FirstOrDefault(x => x.StaffId == latest.StaffId && x.ShiftDate == date);
+                if (shift is null)
+                {
+                    shift = new StaffShiftAssignment { Id = Guid.NewGuid(), StaffId = latest.StaffId, RoomId = latest.RoomId,
+                        ShiftDate = date, IsShiftLeader = latest.IsShiftLeader };
+                    identity.StaffShiftAssignments.Add(shift);
+                }
+                shift.ShiftName = ShiftName.FullDay;
+                shift.StartsAtUtc = StartOfDayUtc(date);
+                shift.EndsAtUtc = StartOfDayUtc(date.AddDays(1));
+            }
+        }
+        await identity.SaveChangesAsync(ct);
+    }
+
+    // Đầu ngày theo giờ Việt Nam (UTC+7 cố định, không đổi giờ mùa hè), đổi sang UTC.
+    private static DateTime StartOfDayUtc(DateOnly date) =>
+        DateTime.SpecifyKind(date.ToDateTime(TimeOnly.MinValue).AddHours(-7), DateTimeKind.Utc);
+
     public static async Task RunAsync(WebApplication app, CancellationToken ct = default)
     {
         if (app.Environment.IsProduction())
@@ -82,6 +130,7 @@ public static class SeedCommand
 
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
         await OpenDoctorDaysAsync(scheduling, services.GetRequiredService<DoctorDayService>(), today, ct);
+        await OpenAllDayForTestingAsync(scheduling, services.GetRequiredService<IdentityPatientsDbContext>(), today, ct);
     }
 
     /// <summary>Bảng giá DEV-2026: phí khám theo cấp bậc và phí các dịch vụ CLS đã có; chỉ thêm dòng còn thiếu.</summary>
