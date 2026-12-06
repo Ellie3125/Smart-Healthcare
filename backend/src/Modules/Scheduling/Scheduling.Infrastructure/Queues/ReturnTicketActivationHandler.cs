@@ -27,17 +27,29 @@ public sealed class ReturnTicketActivationHandler(SchedulingDbContext db, IClini
         return uow.ExecuteAsync(async t =>
         {
             if (!await processed.TryMarkAsync(e.EventId, "Scheduling.ResultPublished.v1", t)) return;
+            await ActivateAsync(e.EncounterId, e.ServiceOrderId, e.OperationId, t);
+        }, ct);
+    }
+
+    /// <summary>
+    /// Kích hoạt vé quay lại (Deferred → Waiting) khi đợt chỉ định đủ điều kiện; chưa đủ thì ném
+    /// <see cref="ReturnTicketActivationDeferredException"/>. Phải chạy trong IUnitOfWork. Dùng chung cho sự kiện ResultPublished
+    /// và <see cref="ReturnTicketActivationJob"/> (điều kiện có thể đủ sau khi sự kiện đã hết lượt thử lại).
+    /// </summary>
+    public async Task ActivateAsync(Guid encounterId, Guid serviceOrderId, Guid? operationId, CancellationToken t)
+    {
+        {
             if (db.Database.CurrentTransaction is null) throw new InvalidOperationException("Scheduling must participate in IUnitOfWork.");
-            var encounter = await clinical.GetEncounterByIdAsync(e.EncounterId, t)
+            var encounter = await clinical.GetEncounterByIdAsync(encounterId, t)
                 ?? throw new ReturnTicketActivationDeferredException("EncounterNotFound");
             if (encounter.Status is not ("InProgress" or "WaitingCLS" or "ReturningDoctor")) return;
             await db.AppLockAsync(SqlQueueStore.PatientLock(encounter.PatientId), t);
-            await db.AppLockAsync($"scheduling:service-order:{e.ServiceOrderId:N}", t);
-            var ticket = await db.Set<QueueTicket>().AsNoTracking().SingleOrDefaultAsync(q => q.ServiceOrderId == e.ServiceOrderId
-                && q.EncounterId == e.EncounterId && q.TicketType == TicketType.ReturnConsultation, t)
+            await db.AppLockAsync($"scheduling:service-order:{serviceOrderId:N}", t);
+            var ticket = await db.Set<QueueTicket>().AsNoTracking().SingleOrDefaultAsync(q => q.ServiceOrderId == serviceOrderId
+                && q.EncounterId == encounterId && q.TicketType == TicketType.ReturnConsultation, t)
                 ?? throw new ReturnTicketActivationDeferredException("ReturnTicketNotFound");
             if (ticket.QueueStatus != QueueStatus.Deferred) return;
-            var readiness = ReturnTicketRules.Check(e.EncounterId, e.ServiceOrderId, await clinical.GetServiceOrdersByEncounterIdAsync(e.EncounterId, t));
+            var readiness = ReturnTicketRules.Check(encounterId, serviceOrderId, await clinical.GetServiceOrdersByEncounterIdAsync(encounterId, t));
             if (readiness == ReturnTicketReadiness.Superseded) return;
             if (readiness != ReturnTicketReadiness.Ready) throw new ReturnTicketActivationDeferredException("RequiredResultsNotPublished");
             if (ticket.TargetRoomId != encounter.OriginalRoomId) throw new ReturnTicketActivationDeferredException("OriginalRoomMismatch");
@@ -56,11 +68,38 @@ public sealed class ReturnTicketActivationHandler(SchedulingDbContext db, IClini
                 .ExecuteUpdateAsync(s => s.SetProperty(q => q.QueueStatus, QueueStatus.Waiting).SetProperty(q => q.ActivatedAtUtc, now), t);
             if (updated == 0) return;
             await audit.WriteAsync(new AuditLog { Id = Guid.CreateVersion7(), TableName = "scheduling.QueueTicket", RecordId = ticket.Id,
-                ActionType = ActionType.UPDATE, ChangedColumns = "QueueStatus,ActivatedAtUtc", TimestampUtc = now, OperationId = e.OperationId,
+                ActionType = ActionType.UPDATE, ChangedColumns = "QueueStatus,ActivatedAtUtc", TimestampUtc = now, OperationId = operationId,
                 OldValuesJson = JsonSerializer.Serialize(new { QueueStatus = "Deferred" }),
                 NewValuesJson = JsonSerializer.Serialize(new { QueueStatus = "Waiting", ActivatedAtUtc = now }) }, t);
-            await publisher.PublishAsync(new ReturnTicketActivated(Guid.CreateVersion7(), e.EncounterId, encounter.PatientId, e.ServiceOrderId,
-                ticket.Id, ticket.TargetRoomId, encounter.OriginalDoctorId, ticket.TicketNumber, now, e.OperationId), ticket.Id, t);
-        }, ct);
+            await publisher.PublishAsync(new ReturnTicketActivated(Guid.CreateVersion7(), encounterId, encounter.PatientId, serviceOrderId,
+                ticket.Id, ticket.TargetRoomId, encounter.OriginalDoctorId, ticket.TicketNumber, now, operationId), ticket.Id, t);
+        }
+    }
+}
+
+/// <summary>
+/// Quét mỗi phút các vé quay lại còn Deferred của hôm nay (giờ Việt Nam) và thử kích hoạt lại. Sự kiện ResultPublished chỉ
+/// thử lại theo Outbox (5 lần, khoảng 7,5 phút) rồi DeadLetter; điều kiện thường đủ muộn hơn (bấm Xong vé CLS sau khi xuất bản
+/// kết quả, bệnh nhân vừa rời station khác), nên trước đây vé kẹt Deferred mãi.
+/// </summary>
+public sealed class ReturnTicketActivationJob(ReturnTicketActivationHandler handler, SchedulingDbContext db, IUnitOfWork uow, IDbClock clock)
+{
+    public async Task<int> RunAsync(CancellationToken ct)
+    {
+        var start = SqlQueueStore.StartOfVietnamDayUtc(await clock.GetUtcNowAsync(ct));
+        var due = await db.Set<QueueTicket>().AsNoTracking()
+            .Where(q => q.TicketType == TicketType.ReturnConsultation && q.QueueStatus == QueueStatus.Deferred
+                && q.ServiceOrderId != null && q.IssuedAtUtc >= start)
+            .OrderBy(q => q.IssuedAtUtc).ThenBy(q => q.Id)
+            .Select(q => new { q.Id, q.EncounterId, ServiceOrderId = q.ServiceOrderId!.Value }).ToListAsync(ct);
+        var activated = 0;
+        foreach (var ticket in due)
+        {
+            try { await uow.ExecuteAsync(t => handler.ActivateAsync(ticket.EncounterId, ticket.ServiceOrderId, null, t), ct); }
+            catch (ReturnTicketActivationDeferredException) { continue; }
+            if (await db.Set<QueueTicket>().AsNoTracking().AnyAsync(q => q.Id == ticket.Id && q.QueueStatus == QueueStatus.Waiting, ct))
+                activated++;
+        }
+        return activated;
     }
 }

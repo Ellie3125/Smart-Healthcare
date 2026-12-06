@@ -172,6 +172,20 @@ public sealed class PatientJourneyQueueContextTests
         Assert.Single(result.GetProperty("steps").EnumerateArray());
     }
 
+    // Vé quay lại tạo cùng lúc với vé CLS của đợt và có số thứ tự nhỏ hơn: vẫn phải đứng sau vé CLS.
+    [Fact]
+    public async Task Journey_lists_a_batch_as_initial_then_CLS_then_return()
+    {
+        await using var f = await JourneyHost.CreateAsync(); var encounter = await f.EncounterAsync();
+        var batch = f.Now.AddMinutes(-10);
+        var initial = await f.TicketAsync(encounter, f.Room, "InitialConsultation", "Finished", 5, f.Now.AddMinutes(-30));
+        var back = await f.TicketAsync(encounter, f.Room, "ReturnConsultation", "Deferred", 1, batch);
+        var cls = await f.TicketAsync(encounter, f.ClsRoom, "CLS", "Waiting", 2, batch);
+        using var client = f.Client(); var result = await client.GetFromJsonAsync<JsonElement>(Route, Ct);
+        Assert.Equal(new[] { initial.ToString(), cls.ToString(), back.ToString() },
+            result.GetProperty("steps").EnumerateArray().Select(s => s.GetProperty("id").GetString()));
+    }
+
     [Fact]
     public async Task A_return_ticket_issued_yesterday_but_activated_today_is_in_the_journey()
     {

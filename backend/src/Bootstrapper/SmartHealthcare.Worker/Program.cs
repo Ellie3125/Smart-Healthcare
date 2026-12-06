@@ -47,6 +47,11 @@ host.Services.GetRequiredService<IRecurringJobManager>().AddOrUpdate<Scheduling.
 host.Services.GetRequiredService<IRecurringJobManager>().AddOrUpdate<Scheduling.Infrastructure.Sessions.SessionCompletionJob>(
     "scheduling-session-completion", job => job.RunAsync(CancellationToken.None), "*/5 * * * *");
 
+// Vé quay lại còn Deferred của hôm nay: thử kích hoạt lại mỗi phút, vì điều kiện có thể đủ sau khi sự kiện ResultPublished
+// đã hết lượt thử lại của Outbox (vd bấm Xong vé CLS sau khi xuất bản kết quả).
+host.Services.GetRequiredService<IRecurringJobManager>().AddOrUpdate<Scheduling.Infrastructure.Queues.ReturnTicketActivationJob>(
+    "scheduling-return-ticket-activation", job => job.RunAsync(CancellationToken.None), Cron.Minutely());
+
 // Outbox nay do OutboxDispatchLoop phát theo Outbox:PollIntervalSeconds; xóa job theo phút cũ còn lưu trong storage Hangfire.
 host.Services.GetRequiredService<IRecurringJobManager>().RemoveIfExists("shared-outbox-dispatch");
 
