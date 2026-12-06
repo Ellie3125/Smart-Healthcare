@@ -1,35 +1,76 @@
 #Requires -Version 7
 # Test giai đoạn 2 (QA-06): dựng toàn bộ hệ thống trong docker compose dev (SQL, Redis, API x2, worker) rồi chạy test.
-#   pwsh scripts/test-full.ps1            chạy, in bảng kết quả, dọn container và volume
-#   pwsh scripts/test-full.ps1 -KeepStack giữ stack để xem log khi có lỗi; dọn bằng lần chạy sau
-# Stack riêng tên sh-fulltest, secret sinh ngẫu nhiên mỗi lần, không đọc .env.* và không đụng stack dev đang chạy.
-param([switch]$KeepStack)
+#   pwsh scripts/test-full.ps1            chạy, in bảng kết quả, cuối lượt dừng stack (giữ volume và bản chụp DB)
+#   pwsh scripts/test-full.ps1 -KeepStack giữ stack chạy để xem log khi có lỗi
+#   pwsh scripts/test-full.ps1 -Fresh     bỏ bản chụp, dựng lại từ đầu (migrate từ số 0, seed)
+#   pwsh scripts/test-full.ps1 -Reset     xóa hẳn stack, volume, bản chụp và file env tạm rồi thoát
+# Stack riêng tên sh-fulltest, không đọc .env.* và không đụng stack dev đang chạy.
+# Dùng lại: lượt dựng mới chụp DB ứng dụng (sau seed) và DB test (sau migrate); lượt sau khôi phục bản chụp,
+# chạy lại seed (chỉ thêm dòng thiếu, vd ngày trực mới). Dựng lại khi migration/seed/compose/init SQL đổi.
+param([switch]$KeepStack, [switch]$Fresh, [switch]$Reset)
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $PSNativeCommandUseErrorActionPreference = $false
 $root = Split-Path $PSScriptRoot -Parent
 Set-Location $root
+$started = Get-Date
 
 $project = 'sh-fulltest'
 $testDb = 'SmartHealthcare_Test_Docker'
+$appDb = 'SmartHealthcare'
 $sdkImage = 'mcr.microsoft.com/dotnet/sdk:10.0.404'
 # Id cố định trong SeedConstants (IdentityPatients.Application/Common).
 $doctorId = '55555555-5555-5555-5555-555555550002'   # bacsi02, phòng PK01
 $roomId = '33333333-3333-3333-3333-333333330011'
 $patients = '77777777-7777-7777-7777-777777770001', '77777777-7777-7777-7777-777777770002'
+$tmp = [IO.Path]::GetTempPath()
+$envFile = Join-Path $tmp "$project.env"
+$fingerprintFile = Join-Path $tmp "$project.fingerprint"
+$dc = @('compose', '--env-file', $envFile, '-p', $project, '-f', 'compose.yaml', '-f', 'compose.dev.yaml')
+
+# Chốt chặn: một lượt mỗi lúc trên máy (mutex hệ điều hành, tự nhả khi tiến trình thoát) và không đè stack đang chạy.
+$mutex = [Threading.Mutex]::new($false, "Global\SmartHealthcare-$project")
+try { $owned = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $owned = $true }
+if (-not $owned) { Write-Host "Đang có lượt giai đoạn 2 khác chạy trên máy này; chờ lượt đó xong rồi chạy lại."; exit 2 }
+if ($Reset) {
+    docker compose -p $project down -v --remove-orphans 2>$null | Out-Null
+    Remove-Item $envFile, $fingerprintFile -ErrorAction SilentlyContinue
+    Write-Host "Đã xóa stack $project, volume, bản chụp DB và file env tạm."
+    exit 0
+}
+if (docker ps -q --filter "label=com.docker.compose.project=$project") {
+    Write-Host "Stack $project đang chạy (lượt khác, hoặc giữ lại bằng -KeepStack). Không xóa gì."
+    Write-Host "Xem xong thì dừng: docker compose -p $project stop   (hoặc xóa hẳn: pwsh scripts/test-full.ps1 -Reset)"
+    exit 2
+}
+
+# Dấu vân tay những thứ quyết định nội dung DB sau migrate + seed; khác lúc chụp thì dựng lại.
+function Get-Fingerprint {
+    $files = Get-ChildItem backend/src -Recurse -File |
+        Where-Object { $_.FullName -notmatch '\\(bin|obj)\\' -and $_.FullName -match '\\Migrations\\|\\Seed\\|Seed[^\\]*\.cs$' }
+    $files += Get-Item compose.yaml, compose.dev.yaml
+    $files += Get-ChildItem infrastructure/sqlserver -Recurse -File
+    $lines = $files | ForEach-Object { "$([IO.Path]::GetRelativePath($root, $_.FullName))|$((Get-FileHash $_.FullName -Algorithm SHA256).Hash)" } | Sort-Object
+    [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($lines -join "`n")))
+}
+$fingerprint = Get-Fingerprint
+$volumeExists = [bool](docker volume ls -q --filter "name=^${project}_sqlserver-data$")
+$reuse = -not $Fresh -and $volumeExists -and (Test-Path $envFile) -and (Test-Path $fingerprintFile) -and
+    ((Get-Content $fingerprintFile -Raw).Trim() -eq $fingerprint)
 
 function New-Secret { 'Aa1!' + [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(24)) }
-$sa = New-Secret; $appPassword = New-Secret; $seedPassword = New-Secret
-$jwt = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
-$envFile = Join-Path ([IO.Path]::GetTempPath()) "$project.env"
-@"
+if (-not $reuse) {
+    # Dựng mới: secret sinh ngẫu nhiên; giữ trong file env tạm để lượt sau mở lại đúng volume (mật khẩu SA gắn với volume).
+    $jwt = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
+    $sa = New-Secret; $appPassword = New-Secret; $seedPassword = New-Secret
+    @"
 MSSQL_PID=Developer
 MSSQL_SA_PASSWORD=$sa
 SQL_APP_LOGIN=sh_fulltest
 SQL_APP_PASSWORD=$appPassword
-APP_DB_CONNECTION=Server=sqlserver;Database=SmartHealthcare;User Id=sh_fulltest;Password=$appPassword;TrustServerCertificate=True
-MIGRATION_DB_CONNECTION=Server=sqlserver;Database=SmartHealthcare;User Id=sa;Password=$sa;TrustServerCertificate=True
+APP_DB_CONNECTION=Server=sqlserver;Database=$appDb;User Id=sh_fulltest;Password=$appPassword;TrustServerCertificate=True
+MIGRATION_DB_CONNECTION=Server=sqlserver;Database=$appDb;User Id=sa;Password=$sa;TrustServerCertificate=True
 JWT_SIGNING_KEY=$jwt
 SEED_DEFAULT_PASSWORD=$seedPassword
 APP_ENVIRONMENT=Development
@@ -40,10 +81,13 @@ API_HOST_PORT=0
 SQL_HOST_PORT=0
 EMAIL_ENABLED=false
 "@ | Set-Content $envFile -Encoding utf8NoBOM
+}
+$envValues = @{}
+Get-Content $envFile | ForEach-Object { $k, $v = $_ -split '=', 2; $envValues[$k] = $v }
+$sa = $envValues.MSSQL_SA_PASSWORD; $seedPassword = $envValues.SEED_DEFAULT_PASSWORD
 # Secret đi qua biến môi trường của tiến trình, không nằm trên dòng lệnh docker.
 $env:SQLCMDPASSWORD = $sa
 $env:ConnectionStrings__SmartHealthcareTest = "Server=sqlserver;Database=$testDb;User Id=sa;Password=$sa;TrustServerCertificate=True"
-$dc = @('compose', '--env-file', $envFile, '-p', $project, '-f', 'compose.yaml', '-f', 'compose.dev.yaml')
 
 $results = [Collections.Generic.List[object]]::new()
 function Add-Result([string]$Name, [bool]$Passed, [string]$Detail) {
@@ -70,26 +114,51 @@ function Get-Token([string]$Base, [string]$Channel, [string]$User) {
     $login.Json.accessToken
 }
 
-$exitCode = 1
-try {
-    # Stack sót từ lần chạy trước (bị ngắt hoặc -KeepStack) thuộc riêng script này: xóa cả volume để DB tạo mới.
-    docker @dc down -v --remove-orphans 2>$null | Out-Null
-
-    Write-Host '== Build image api, worker, migrator'
-    Invoke-Docker @dc build api worker migrator
-    Write-Host '== Dựng SQL, Redis, migrate DB ứng dụng, chạy API x2 và worker'
-    Invoke-Docker @dc up -d api worker
+function Get-BackupPath([string]$Database) { "/var/opt/mssql/data/$project-$Database.bak" }
+function Restore-Snapshot([string]$Database) {
+    Invoke-Sql 'master' ("ALTER DATABASE [$Database] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; " +
+        "RESTORE DATABASE [$Database] FROM DISK = N'$(Get-BackupPath $Database)' WITH REPLACE; ALTER DATABASE [$Database] SET MULTI_USER;") | Out-Null
+}
+function Wait-ApiHealthy {
     $deadline = (Get-Date).AddMinutes(4)
     do {
         Start-Sleep -Seconds 5
         $health = docker @dc ps api --format '{{.Health}}'
     } until ((@($health | Where-Object { $_ -eq 'healthy' }).Count -eq 2) -or (Get-Date) -gt $deadline)
     if (@($health | Where-Object { $_ -eq 'healthy' }).Count -ne 2) { throw "API chưa healthy sau 4 phút: $($health -join ', ')" }
+}
 
+$exitCode = 1
+try {
+    Write-Host '== Build image api, worker, migrator'
+    Invoke-Docker @dc build api worker migrator
+
+    if ($reuse) {
+        Write-Host '== Dùng lại stack: bật SQL, khôi phục bản chụp DB ứng dụng và DB test'
+        Invoke-Docker @dc up -d --wait sqlserver redis
+        try { Restore-Snapshot $appDb; Restore-Snapshot $testDb }
+        catch { Write-Host "Không khôi phục được bản chụp ($($_.Exception.Message)); dựng lại từ đầu."; $reuse = $false }
+    }
+    if (-not $reuse) {
+        Write-Host '== Dựng mới: xóa stack cũ của script này (kể cả volume), migrate từ số 0'
+        Remove-Item $fingerprintFile -ErrorAction SilentlyContinue
+        docker @dc down -v --remove-orphans 2>$null | Out-Null
+    }
+
+    Write-Host '== Dựng SQL, Redis, migrate DB ứng dụng, chạy API x2 và worker'
+    Invoke-Docker @dc up -d api worker
+    Wait-ApiHealthy
+
+    # Seed chỉ thêm dòng còn thiếu: lượt dùng lại chạy lại để có ngày trực mới tính từ hôm nay.
     Write-Host '== Seed dữ liệu giả lập'
     Invoke-Docker @dc run --rm --no-deps api seed
-    Write-Host "== Migrate DB test $testDb"
-    Invoke-Docker @dc run --rm --no-deps -e "MIGRATION_CONNECTION=$env:ConnectionStrings__SmartHealthcareTest" migrator
+    if (-not $reuse) {
+        Write-Host "== Migrate DB test $testDb"
+        Invoke-Docker @dc run --rm --no-deps -e "MIGRATION_CONNECTION=$env:ConnectionStrings__SmartHealthcareTest" migrator
+        Write-Host '== Chụp DB ứng dụng (sau seed) và DB test (sau migrate) cho lượt sau'
+        foreach ($db in $appDb, $testDb) { Invoke-Sql 'master' "BACKUP DATABASE [$db] TO DISK = N'$(Get-BackupPath $db)' WITH INIT, FORMAT" | Out-Null }
+        Set-Content $fingerprintFile $fingerprint -NoNewline
+    }
 
     # ---- (a) Toàn bộ test .NET trong container SDK, cùng mạng compose với SQL container.
     Write-Host '== dotnet test SmartHealthcare.slnx (container SDK)'
@@ -128,15 +197,16 @@ try {
     $keys = 1, 2 | ForEach-Object { "fulltest-walkin-$_-" + [guid]::NewGuid().ToString('N') }
     $jobs = 0, 1 | ForEach-Object {
         $i = $_
-        Start-ThreadJob -ArgumentList $bases[$i], $patients[$i], $reception, $keys[$i], $doctorId -ScriptBlock {
-            param($base, $patient, $token, $key, $doctor)
+        Start-ThreadJob -ArgumentList $i, $bases[$i], $patients[$i], $reception, $keys[$i], $doctorId -ScriptBlock {
+            param($index, $base, $patient, $token, $key, $doctor)
             $r = Invoke-WebRequest -Uri "$base/api/scheduling/staff/walk-in" -Method Post -SkipHttpErrorCheck -TimeoutSec 60 `
                 -Headers @{ Authorization = "Bearer $token"; 'Idempotency-Key' = $key } -ContentType 'application/json' `
                 -Body (@{ patientId = $patient; doctorId = $doctor } | ConvertTo-Json -Compress)
-            [pscustomobject]@{ Status = [int]$r.StatusCode; Raw = $r.Content }
+            [pscustomobject]@{ Index = $index; Status = [int]$r.StatusCode; Raw = $r.Content }
         }
     }
-    $walkIns = $jobs | Receive-Job -Wait -AutoRemoveJob
+    # Receive-Job trả theo thứ tự job xong trước; xếp lại theo thứ tự gửi để $walkIns[i] khớp $keys[i].
+    $walkIns = @($jobs | Receive-Job -Wait -AutoRemoveJob | Sort-Object Index)
     $winners = @(0, 1 | Where-Object { $walkIns[$_].Status -eq 201 })
     $quota = Invoke-Sql 'SmartHealthcare' "SELECT CONCAT(HeldCount + AdmittedCount + LockedCancelledCount, '/', Capacity) FROM scheduling.DoctorDayQuota WHERE $quotaFilter"
     $full = $quota -match '^(\d+)/\1$'
@@ -172,13 +242,19 @@ catch {
     $exitCode = 1
 }
 finally {
-    if ($KeepStack) { Write-Host "Giữ stack $project; xem log: docker $($dc -join ' ') logs api worker" }
-    else { docker @dc down -v --remove-orphans 2>$null | Out-Null }
-    Remove-Item $envFile -ErrorAction SilentlyContinue
+    # Dừng (không xóa) để trả RAM; volume, bản chụp và file env tạm giữ cho lượt sau.
+    if ($KeepStack) { Write-Host "Giữ stack $project chạy; xem log: docker compose -p $project logs api worker; xong thì: docker compose -p $project stop" }
+    else {
+        # launch_sqlservr.sh của image không chuyển SIGTERM cho sqlservr (docker stop sẽ kill): tắt SQL bằng T-SQL trước.
+        docker @dc exec -T -e SQLCMDPASSWORD sqlserver /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -Q 'SHUTDOWN' 2>$null | Out-Null
+        docker @dc stop 2>$null | Out-Null
+    }
     Remove-Item Env:SQLCMDPASSWORD, Env:ConnectionStrings__SmartHealthcareTest -ErrorAction SilentlyContinue
+    $mutex.ReleaseMutex()
 }
 
 Write-Host ''
 $results | Format-Table -AutoSize -Wrap | Out-Host
+Write-Host ("Chế độ: {0}; thời gian: {1:mm\:ss}" -f $(if ($reuse) { 'dùng lại bản chụp' } else { 'dựng mới' }), ((Get-Date) - $started))
 Write-Host $(if ($exitCode -eq 0) { 'GIAI ĐOẠN 2: PASS' } else { 'GIAI ĐOẠN 2: FAIL' })
 exit $exitCode
