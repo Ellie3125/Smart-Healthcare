@@ -81,6 +81,10 @@ export const DoctorPage: React.FC = () => {
   useEffect(() => {
     const active = queuesQuery.data?.activeEncounterId;
     if (active && active !== activeEncounterId) {
+      setDraft(null);
+      setDraftSavedHint('');
+      setSelectedClsIds([]);
+      setTab('exam');
       setActiveEncounterId(active);
     }
     if (active && awaitingAutoCall) {
@@ -122,7 +126,13 @@ export const DoctorPage: React.FC = () => {
         return;
       }
       setAwaitingAutoCall(false);
-      setActiveEncounterId(res.encounterId);
+      if (res.encounterId) {
+        setDraft(null);
+        setDraftSavedHint('');
+        setSelectedClsIds([]);
+        setTab('exam');
+        setActiveEncounterId(res.encounterId);
+      }
       pushToast(`Đang mời bệnh nhân vé ${res.ticketNumber} vào phòng khám.`, 'success');
       queryClient.invalidateQueries({ queryKey: ['staff', 'doctor-queues'] });
     },
@@ -144,8 +154,23 @@ export const DoctorPage: React.FC = () => {
         : clinicalStaffApi.finishTicket(activeTicket!.queueTicketId),
     onSuccess: (_res, action) => {
       pushToast(action === 'start' ? 'Đã bắt đầu khám.' : 'Đã xong lượt khám tại phòng.', 'success');
+      if (action === 'finish') {
+        queryClient.setQueryData<Awaited<ReturnType<typeof clinicalStaffApi.getDoctorQueues>> | undefined>(
+          ['staff', 'doctor-queues'],
+          (prev) => (prev ? { ...prev, activeEncounterId: undefined, activeTicket: undefined } : prev),
+        );
+        setActiveEncounterId('');
+        setDraft(null);
+        setDraftSavedHint('');
+        setSelectedClsIds([]);
+        setTab('exam');
+        setPublishConfirmOpen(false);
+        setAmendModalOpen(false);
+      }
       queryClient.invalidateQueries({ queryKey: ['staff', 'doctor-queues'] });
-      queryClient.invalidateQueries({ queryKey: ['staff', 'doctor-workspace', activeEncounterId] });
+      if (activeEncounterId) {
+        queryClient.invalidateQueries({ queryKey: ['staff', 'doctor-workspace', activeEncounterId] });
+      }
     },
     onError: (err) => pushToast(extractFriendlyError(err).message, 'danger'),
   });
@@ -316,7 +341,31 @@ export const DoctorPage: React.FC = () => {
         </div>
 
         <div className="lg:col-span-9">
-          {!activeEncounterId ? (
+          {!activeEncounterId && (queuesQuery.isLoading || queuesQuery.data?.activeEncounterId) ? (
+            <Card><Skeleton rows={5} /></Card>
+          ) : !activeEncounterId && activeTicket ? (
+            <Card
+              title={`Ca đang xử lý: ${activeTicket.ticketNumber} — ${activeTicket.patientName || 'Bệnh nhân'}`}
+              actions={
+                <div className="flex flex-wrap items-center gap-2">
+                  {activeTicket.status === 'Called' ? (
+                    <Button size="sm" variant="secondary" loading={ticketMutation.isPending} onClick={() => ticketMutation.mutate('start')}>
+                      Bắt đầu khám
+                    </Button>
+                  ) : null}
+                  {activeTicket.status === 'InProgress' ? (
+                    <Button size="sm" variant="outline" loading={ticketMutation.isPending} onClick={() => ticketMutation.mutate('finish')}>
+                      Xong lượt tại phòng
+                    </Button>
+                  ) : null}
+                </div>
+              }
+            >
+              <Banner tone="warning">
+                Đã gọi vé {activeTicket.ticketNumber} nhưng hàng đợi phòng chưa trả mã lượt khám (encounterId). Vui lòng tải lại hoặc kiểm tra API hàng đợi.
+              </Banner>
+            </Card>
+          ) : !activeEncounterId ? (
             <Card title="Ca đang xử lý">
               <p className="text-sm text-on-surface-variant">
                 Chưa có bệnh nhân đang khám tại phòng. Bấm <strong>Gọi bệnh nhân tiếp theo</strong> để mời người tiếp theo hoặc bật chế độ chờ tự gọi.

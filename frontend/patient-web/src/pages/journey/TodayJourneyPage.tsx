@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { Activity, CreditCard, Radio } from 'lucide-react';
+import { Activity, CreditCard } from 'lucide-react';
 import { clinicalApi } from '../../api/clinicalApi';
 import { createPatientRealtimeConnection } from '../../shared/lib/signalr';
 import {
@@ -17,7 +17,6 @@ import { extractPatientError } from '../../shared/lib/errors';
 
 export const TodayJourneyPage: React.FC = () => {
   const queryClient = useQueryClient();
-  const [rtStatus, setRtStatus] = useState<'connecting' | 'connected' | 'reconnecting' | 'disconnected'>('connecting');
   const [liveAnnouncement, setLiveAnnouncement] = useState<string>('');
 
   const journeyQuery = useQuery({
@@ -31,7 +30,6 @@ export const TodayJourneyPage: React.FC = () => {
       () => localStorage.getItem('patient_token'),
       ['JourneyUpdated', 'QueueCalled'],
       {
-        onStatusChange: setRtStatus,
         onReconnected: () => {
           queryClient.invalidateQueries({ queryKey: ['patient', 'today-journey'] });
         },
@@ -79,25 +77,15 @@ export const TodayJourneyPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-secondary-container/75 px-3 py-0.5 text-xs font-semibold text-[#005231] mb-2">
-            Theo dõi thời gian thực
-          </span>
-          <h1 className="text-2xl sm:text-3xl font-bold text-on-surface tracking-tight">Hành trình khám hôm nay</h1>
-          <p className="mt-1 text-sm text-on-surface-variant">
-            Người khám: <strong className="text-on-surface">{j.patientName}</strong> • Ngày{' '}
-            <DateTimeText value={j.serviceDate} mode="date" />
-          </p>
-        </div>
-        <span className="inline-flex items-center gap-2 rounded-full bg-surface-container-lowest px-3.5 py-1.5 text-xs font-semibold text-on-surface shadow-sm">
-          <span
-            className={`w-2 h-2 rounded-full ${rtStatus === 'connected' ? 'bg-primary animate-pulse' : 'bg-[#9a5b00]'}`}
-            aria-hidden="true"
-          />
-          <Radio className={`h-3.5 w-3.5 ${rtStatus === 'connected' ? 'text-primary' : 'text-[#9a5b00]'}`} aria-hidden="true" />
-          {rtStatus === 'connected' ? 'Đang kết nối trực tiếp' : 'Đang đồng bộ lại'}
+      <div>
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-secondary-container/75 px-3 py-0.5 text-xs font-semibold text-[#005231] mb-2">
+          Theo dõi thời gian thực
         </span>
+        <h1 className="text-2xl sm:text-3xl font-bold text-on-surface tracking-tight">Hành trình khám hôm nay</h1>
+        <p className="mt-1 text-sm text-on-surface-variant">
+          Người khám: <strong className="text-on-surface">{j.patientName}</strong> • Ngày{' '}
+          <DateTimeText value={j.serviceDate} mode="date" />
+        </p>
       </div>
 
       <div aria-live="polite" className="rounded-2xl bg-secondary-container/55 p-5 text-sm text-[#005231] shadow-sm">

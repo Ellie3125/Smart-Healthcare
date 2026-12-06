@@ -56,8 +56,18 @@ const myRoom = async (): Promise<StaffRoom> => {
 };
 const myRoomId = async () => (await myRoom()).roomId;
 
-const roomQueue = async (roomId: string) =>
-  (await apiGet<{ items: ApiRoomQueueItem[] }>(`/api/scheduling/staff/rooms/${roomId}/queue`, { params: { pageSize: 100 } })).items;
+const roomQueue = async (roomId: string): Promise<ApiRoomQueueItem[]> => {
+  const all: ApiRoomQueueItem[] = [];
+  for (let page = 1; page <= 10; page++) {
+    const res = await apiGet<{ items: ApiRoomQueueItem[]; hasMore?: boolean }>(
+      `/api/scheduling/staff/rooms/${roomId}/queue`,
+      { params: { page, pageSize: 100 } },
+    );
+    all.push(...(res.items ?? []));
+    if (!res.hasMore || !(res.items ?? []).length) break;
+  }
+  return all;
+};
 
 // Server chọn lượt tiếp theo của phòng; 204 khi hàng chờ trống.
 // Phòng có nhiều vị trí phục vụ phải gửi stationId (409 StationRequired).
@@ -275,7 +285,8 @@ export const clinicalStaffApi = {
   // TODO: nối contract thật 2 hàng chờ bác sĩ + chỉ có nút "Gọi người tiếp theo"
   // DR01: một hàng chờ của phòng bác sĩ, tách theo loại vé (khám ban đầu / quay lại sau CLS).
   getDoctorQueues: async () => {
-    const items = (await roomQueue(await myRoomId())).filter((t) => t.encounterId);
+    const allItems = await roomQueue(await myRoomId());
+    const items = allItems.filter((t) => t.encounterId);
     const entry = (t: ApiRoomQueueItem): DoctorQueueEntry => ({
       encounterId: t.encounterId!,
       ticketNumber: shown(t),
@@ -284,7 +295,7 @@ export const clinicalStaffApi = {
       status: t.queueStatus === 'Waiting' || t.queueStatus === 'Deferred' ? 'Waiting' : 'InService',
       checkedInAt: t.calledAtUtc ?? '',
     });
-    const active = items.find((t) => t.queueStatus === 'InProgress') ?? items.find((t) => t.queueStatus === 'Called');
+    const active = allItems.find((t) => t.queueStatus === 'InProgress') ?? allItems.find((t) => t.queueStatus === 'Called');
     return {
       initialQueue: items.filter((t) => t.ticketType !== 'ReturnConsultation').map(entry),
       clsReturnQueue: items.filter((t) => t.ticketType === 'ReturnConsultation').map(entry),
@@ -302,7 +313,10 @@ export const clinicalStaffApi = {
     const roomId = await myRoomId();
     const called = await callNext(roomId);
     if (!called) return null;
-    const ticket = (await roomQueue(roomId)).find((t) => t.queueTicketId === called.queueTicketId);
+    const items = await roomQueue(roomId);
+    const ticket =
+      items.find((t) => t.queueTicketId === called.queueTicketId) ??
+      items.find((t) => t.queueStatus === 'Called' || t.queueStatus === 'InProgress');
     return { encounterId: ticket?.encounterId ?? '', ticketNumber: shown(called) };
   },
   getDoctorWorkspace,

@@ -20,8 +20,8 @@ export const NotificationsPage: React.FC = () => {
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
 
   const query = useQuery({
-    queryKey: ['patient', 'notifications', filter],
-    queryFn: () => assistantApi.listNotifications({ unreadOnly: filter === 'unread', page: 1, pageSize: 30 }),
+    queryKey: ['patient', 'notifications'],
+    queryFn: () => assistantApi.listNotifications({ unreadOnly: false, page: 1, pageSize: 30 }),
   });
 
   const markReadMutation = useMutation({
@@ -31,7 +31,9 @@ export const NotificationsPage: React.FC = () => {
     },
   });
 
-  const items = (query.data?.items ?? []).filter((n) => (filter === 'unread' ? n.status === 'Sent' : true));
+  const allItems = query.data?.items ?? [];
+  const unreadCount = query.data?.unreadCount ?? allItems.filter((n) => n.status === 'Sent').length;
+  const items = filter === 'unread' ? allItems.filter((n) => n.status === 'Sent') : allItems;
 
   return (
     <div className="space-y-6">
@@ -49,8 +51,8 @@ export const NotificationsPage: React.FC = () => {
         activeId={filter}
         onChange={(id) => setFilter(id as 'all' | 'unread')}
         tabs={[
-          { id: 'all', label: 'Tất cả', count: query.data?.items.length ?? 0 },
-          { id: 'unread', label: 'Chưa đọc', count: query.data?.unreadCount ?? 0 },
+          { id: 'all', label: 'Tất cả', count: allItems.length },
+          { id: 'unread', label: 'Chưa đọc', count: unreadCount },
         ]}
       />
 
