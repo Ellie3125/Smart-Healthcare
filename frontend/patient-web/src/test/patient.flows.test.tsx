@@ -299,11 +299,13 @@ describe('Patient Web', () => {
       },
     ];
 
-    patientApiMock.override('GET', '/api/notifications/patient/notifications', () => {
+    patientApiMock.override('GET', '/api/notifications/patient/notifications', (_url, _body, _params, query) => {
       listCalls += 1;
+      const unreadOnly = query?.get('unreadOnly') === 'true';
+      const filtered = unreadOnly ? notifications.filter((n) => n.status === 'Sent') : notifications;
       return {
         data: {
-          items: notifications,
+          items: filtered,
           unreadCount: notifications.filter((n) => n.status === 'Sent').length,
           hasMore: false,
         },
@@ -321,11 +323,11 @@ describe('Patient Web', () => {
 
     const allTab = () => screen.getByRole('tab', { name: /Tất cả/i });
     const unreadTab = () => screen.getByRole('tab', { name: /Chưa đọc/i });
+    await waitFor(() => expect(unreadTab()).toHaveTextContent('Chưa đọc2'));
     expect(allTab()).toHaveTextContent('Tất cả3');
-    expect(unreadTab()).toHaveTextContent('Chưa đọc2');
-    expect(listCalls).toBe(1);
+    const callsBeforeSwitch = listCalls;
 
-    // Chuyển qua lại 2 tab chỉ lọc phía client: không gọi thêm API, không đổi số, không đánh dấu đã đọc
+    // Chuyển qua lại 2 tab: không gọi thêm API, không đổi số, không đánh dấu đã đọc
     fireEvent.click(unreadTab());
     expect(screen.queryByText('Kết quả xét nghiệm đã phát hành')).not.toBeInTheDocument();
     expect(allTab()).toHaveTextContent('Tất cả3');
@@ -335,7 +337,7 @@ describe('Patient Web', () => {
     expect(screen.getByText('Kết quả xét nghiệm đã phát hành')).toBeInTheDocument();
     expect(allTab()).toHaveTextContent('Tất cả3');
     expect(unreadTab()).toHaveTextContent('Chưa đọc2');
-    expect(listCalls).toBe(1);
+    expect(listCalls).toBe(callsBeforeSwitch);
     expect(markReadCalls).toBe(0);
 
     // Đánh dấu 1 thông báo đã đọc -> tổng vẫn 3, chưa đọc giảm còn 1
@@ -343,5 +345,73 @@ describe('Patient Web', () => {
     await waitFor(() => expect(unreadTab()).toHaveTextContent('Chưa đọc1'));
     expect(allTab()).toHaveTextContent('Tất cả3');
     expect(markReadCalls).toBe(1);
+  });
+
+  it('UI-004: NotificationsPage loads unread tab independently when unread items lie outside newest 30 and supports pagination', async () => {
+    let markReadCalls = 0;
+    let callsOnUnread = 0;
+    const notifications = Array.from({ length: 35 }, (_, idx) => {
+      const n = idx + 1;
+      const isUnread = n > 30;
+      return {
+        id: `n-${n}`,
+        title: isUnread ? `Thông báo chưa đọc #${n}` : `Thông báo đã đọc #${n}`,
+        body: `Nội dung #${n}`,
+        category: 'Queue',
+        status: isUnread ? ('Sent' as const) : ('Read' as const),
+        createdAt: `2026-12-07T00:${String(35 - idx).padStart(2, '0')}:00Z`,
+      };
+    });
+
+    const requestedQueries: { unreadOnly: boolean; page: number }[] = [];
+    patientApiMock.override('GET', '/api/notifications/patient/notifications', (_url, _body, _params, query) => {
+      const unreadOnly = query?.get('unreadOnly') === 'true';
+      const page = Number(query?.get('page') ?? '1');
+      const pageSize = Number(query?.get('pageSize') ?? '30');
+      requestedQueries.push({ unreadOnly, page });
+      const pool = unreadOnly ? notifications.filter((n) => n.status === 'Sent') : notifications;
+      const start = (page - 1) * pageSize;
+      const items = pool.slice(start, start + pageSize);
+      return {
+        data: {
+          items,
+          unreadCount: notifications.filter((n) => n.status === 'Sent').length,
+          hasMore: start + pageSize < pool.length,
+        },
+      };
+    });
+    patientApiMock.override('POST', '/api/notifications/patient/notifications/:id/read', () => {
+      markReadCalls += 1;
+      return { status: 204, data: null };
+    });
+
+    renderWithProviders(<NotificationsPage />, ['/notifications'], '/notifications');
+    expect(await screen.findByText('Thông báo đã đọc #1')).toBeInTheDocument();
+
+    const allTab = () => screen.getByRole('tab', { name: /Tất cả/i });
+    const unreadTab = () => screen.getByRole('tab', { name: /Chưa đọc/i });
+    await waitFor(() => expect(unreadTab()).toHaveTextContent('Chưa đọc5'));
+    expect(allTab()).toHaveTextContent('Tất cả30');
+
+    const countBeforeSwitch = requestedQueries.length;
+    fireEvent.click(unreadTab());
+    callsOnUnread = requestedQueries.length;
+
+    // 5 thông báo chưa đọc (#31..#35) nằm ngoài 30 mới nhất vẫn hiện đủ trong tab 'Chưa đọc'
+    for (let n = 31; n <= 35; n += 1) {
+      expect(screen.getByText(`Thông báo chưa đọc #${n}`)).toBeInTheDocument();
+    }
+    expect(screen.queryByRole('button', { name: /Xem thêm/i })).not.toBeInTheDocument();
+    expect(callsOnUnread).toBe(countBeforeSwitch);
+    expect(markReadCalls).toBe(0);
+
+    // Quay về 'Tất cả' và bấm 'Xem thêm' để tải trang 2 (#31..#35)
+    fireEvent.click(allTab());
+    expect(requestedQueries.length).toBe(countBeforeSwitch);
+    fireEvent.click(screen.getByRole('button', { name: /Xem thêm/i }));
+    expect(await screen.findByText('Thông báo chưa đọc #31')).toBeInTheDocument();
+    expect(allTab()).toHaveTextContent('Tất cả35');
+    expect(unreadTab()).toHaveTextContent('Chưa đọc5');
+    expect(requestedQueries).toContainEqual({ unreadOnly: false, page: 2 });
   });
 });
