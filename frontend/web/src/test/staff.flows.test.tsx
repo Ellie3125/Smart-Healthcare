@@ -318,4 +318,115 @@ describe('Staff Web', () => {
     fireEvent.click(publishBtn);
     expect(await screen.findByText('Xác nhận xuất bản kết quả CLS')).toBeInTheDocument();
   });
+
+  it('UI-002: DoctorPage shows Bắt đầu khám and Chỉ định & KQ CLS after Call Next, allows CLS order and resets cleanly on finish', async () => {
+    let status: 'Waiting' | 'Called' | 'InProgress' | 'Finished' = 'Waiting';
+    let orderedCls: unknown[] = [];
+
+    staffApiMock.override('GET', '/api/scheduling/staff/rooms/:roomId/queue', () => ({
+      data: {
+        hasMore: false,
+        items:
+          status === 'Finished'
+            ? []
+            : [
+                {
+                  queueTicketId: 'qt-ui2-1',
+                  ticketNumber: 't-ui2-1',
+                  displayNumber: 'PK01-012',
+                  sequenceNumber: 12,
+                  ticketType: 'InitialConsultation',
+                  queueStatus: status,
+                  calledAtUtc: status === 'Waiting' ? null : '2026-12-07T01:00:00Z',
+                  encounterId: 'enc-doc-1',
+                  serviceOrderItemId: null,
+                  patientName: 'Lê Minh Tuấn',
+                },
+              ],
+      },
+    }));
+    staffApiMock.override('POST', '/api/scheduling/staff/rooms/:roomId/call-next', () => {
+      if (status === 'Waiting') {
+        status = 'Called';
+        return {
+          status: 200,
+          data: { queueTicketId: 'qt-ui2-1', ticketNumber: 't-ui2-1', displayNumber: 'PK01-012' },
+        };
+      }
+      return { status: 204, data: '' };
+    });
+    staffApiMock.override('POST', '/api/scheduling/staff/tickets/:ticketId/start', () => {
+      status = 'InProgress';
+      return { status: 200, data: { queueTicketId: 'qt-ui2-1', ticketNumber: 't-ui2-1' } };
+    });
+    staffApiMock.override('POST', '/api/scheduling/staff/tickets/:ticketId/finish', () => {
+      status = 'Finished';
+      return { status: 200, data: { queueTicketId: 'qt-ui2-1', ticketNumber: 't-ui2-1' } };
+    });
+    staffApiMock.override('GET', '/api/scheduling/staff/medical-services', () => ({
+      data: {
+        items: [
+          {
+            id: 'svc-cls-1',
+            serviceCode: 'XN-CTM',
+            serviceName: 'Tổng phân tích tế bào máu',
+            serviceCategory: 'Laboratory',
+            defaultRoomId: 'room-003',
+            isActive: true,
+            rooms: [{ roomId: 'room-003', isActive: true }],
+          },
+        ],
+        page: 1,
+        pageSize: 100,
+      },
+    }));
+    staffApiMock.override('GET', '/api/clinical/staff/doctor/encounters/:encounterId/service-orders', () => ({
+      data: orderedCls,
+    }));
+    staffApiMock.override('POST', '/api/clinical/staff/doctor/encounters/:encounterId/service-orders', () => {
+      orderedCls = [
+        {
+          items: [
+            {
+              id: 'soi-1',
+              serviceNameSnapshot: 'Tổng phân tích tế bào máu',
+              itemStatus: 'Ordered',
+              result: null,
+            },
+          ],
+        },
+      ];
+      return { status: 201, data: {} };
+    });
+
+    renderStaff(<DoctorPage />);
+    const callBtn = await screen.findByRole('button', { name: /Gọi bệnh nhân tiếp theo/i });
+    expect(callBtn).toBeEnabled();
+    expect(screen.queryByText(/Hàng đợi Khám đầu/i)).not.toBeInTheDocument();
+
+    fireEvent.click(callBtn);
+    expect(await screen.findByText(/Ca đang xử lý: PK01-012 — Lê Minh Tuấn/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Bắt đầu khám/i })).toBeInTheDocument();
+
+    const clsTab = screen.getByRole('tab', { name: /Chỉ định & KQ CLS/i });
+    expect(clsTab).toBeInTheDocument();
+    fireEvent.click(clsTab);
+    const checkbox = (await screen.findAllByRole('checkbox'))[0];
+    fireEvent.click(checkbox);
+    fireEvent.click(screen.getByRole('button', { name: /Tạo chỉ định CLS \(1\)/i }));
+    expect(await screen.findByText(/Tổng phân tích tế bào máu/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Bắt đầu khám/i }));
+    const finishBtn = await screen.findByRole('button', { name: /Xong lượt tại phòng/i });
+    fireEvent.click(finishBtn);
+
+    await waitFor(() => expect(screen.getByText(/Chưa có bệnh nhân đang khám tại phòng/i)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('button', { name: /Gọi bệnh nhân tiếp theo/i })).toBeEnabled());
+
+    // Bấm gọi lại khi hàng trống vẫn giữ thông báo 15 phút
+    fireEvent.click(screen.getByRole('button', { name: /Gọi bệnh nhân tiếp theo/i }));
+    expect(
+      (await screen.findAllByText('Chưa có bệnh nhân chờ. Hệ thống sẽ tự gọi người đầu tiên vào hàng trong 15 phút.')).length,
+    ).toBeGreaterThan(0);
+  });
 });

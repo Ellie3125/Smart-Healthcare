@@ -17,6 +17,7 @@ import { PrescriptionDetailPage } from '../pages/records/PrescriptionDetailPage'
 import { ChatbotPage } from '../pages/assistant/ChatbotPage';
 import { PublicDisplayPage } from '../pages/public/PublicDisplayPage';
 import { BookingDoctorsPage } from '../pages/booking/BookingDoctorsPage';
+import { NotificationsPage } from '../pages/assistant/NotificationsPage';
 
 // Không còn backend giả: luồng gọi API được kiểm bằng chạy thật với Backend (VNPAY sandbox + seed).
 function renderWithProviders(ui: React.ReactElement, initialEntries: string[], pathPattern: string) {
@@ -266,5 +267,81 @@ describe('Patient Web', () => {
     expect(screen.queryByText(/Lọc nhanh theo lịch mở khám/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Chọn ngày khám, chuyên khoa và bác sĩ phù hợp\. Mỗi bác sĩ phục vụ 30 lượt khám mỗi ngày\./i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Quy trình đặt khám minh bạch/i)).not.toBeInTheDocument();
+  });
+
+  it('UI-002: NotificationsPage keeps stable tab counts when switching tabs without mark-read calls', async () => {
+    let listCalls = 0;
+    let markReadCalls = 0;
+    const notifications = [
+      {
+        id: 'n-1',
+        title: 'Đã đến lượt của bạn',
+        body: 'Mời vào PK01.',
+        category: 'Queue',
+        status: 'Sent',
+        createdAt: '2026-12-07T01:00:00Z',
+      },
+      {
+        id: 'n-2',
+        title: 'Lịch hẹn đã được xác nhận',
+        body: 'Xem vé QR.',
+        category: 'Appointment',
+        status: 'Sent',
+        createdAt: '2026-12-07T00:30:00Z',
+      },
+      {
+        id: 'n-3',
+        title: 'Kết quả xét nghiệm đã phát hành',
+        body: 'Đã có kết quả.',
+        category: 'Clinical',
+        status: 'Read',
+        createdAt: '2026-12-06T23:00:00Z',
+      },
+    ];
+
+    patientApiMock.override('GET', '/api/notifications/patient/notifications', () => {
+      listCalls += 1;
+      return {
+        data: {
+          items: notifications,
+          unreadCount: notifications.filter((n) => n.status === 'Sent').length,
+          hasMore: false,
+        },
+      };
+    });
+    patientApiMock.override('POST', '/api/notifications/patient/notifications/:id/read', (url) => {
+      markReadCalls += 1;
+      const hit = notifications.find((n) => url.includes(n.id));
+      if (hit) hit.status = 'Read';
+      return { status: 204, data: null };
+    });
+
+    renderWithProviders(<NotificationsPage />, ['/notifications'], '/notifications');
+    expect(await screen.findByText('Đã đến lượt của bạn')).toBeInTheDocument();
+
+    const allTab = () => screen.getByRole('tab', { name: /Tất cả/i });
+    const unreadTab = () => screen.getByRole('tab', { name: /Chưa đọc/i });
+    expect(allTab()).toHaveTextContent('Tất cả3');
+    expect(unreadTab()).toHaveTextContent('Chưa đọc2');
+    expect(listCalls).toBe(1);
+
+    // Chuyển qua lại 2 tab chỉ lọc phía client: không gọi thêm API, không đổi số, không đánh dấu đã đọc
+    fireEvent.click(unreadTab());
+    expect(screen.queryByText('Kết quả xét nghiệm đã phát hành')).not.toBeInTheDocument();
+    expect(allTab()).toHaveTextContent('Tất cả3');
+    expect(unreadTab()).toHaveTextContent('Chưa đọc2');
+
+    fireEvent.click(allTab());
+    expect(screen.getByText('Kết quả xét nghiệm đã phát hành')).toBeInTheDocument();
+    expect(allTab()).toHaveTextContent('Tất cả3');
+    expect(unreadTab()).toHaveTextContent('Chưa đọc2');
+    expect(listCalls).toBe(1);
+    expect(markReadCalls).toBe(0);
+
+    // Đánh dấu 1 thông báo đã đọc -> tổng vẫn 3, chưa đọc giảm còn 1
+    fireEvent.click(screen.getAllByRole('button', { name: /Đánh dấu đã đọc/i })[0]);
+    await waitFor(() => expect(unreadTab()).toHaveTextContent('Chưa đọc1'));
+    expect(allTab()).toHaveTextContent('Tất cả3');
+    expect(markReadCalls).toBe(1);
   });
 });
