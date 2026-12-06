@@ -15,6 +15,55 @@ public sealed class SeedCommandTests
     private static readonly DateOnly Today = new(2031, 3, 10);
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    // SEED-003: seed mở giờ đặt lịch, check-in và ca trực cả ngày trong 7 ngày; ngày đã đóng và ngày ngoài khoảng giữ nguyên.
+    [Fact]
+    public async Task Test_week_opens_booking_check_in_and_shifts_all_day_for_seven_days()
+    {
+        await using var database = await TestDatabase.OpenAsync();
+        await using var scheduling = database.CreateContext<SchedulingDbContext>(options => new(options));
+        await using var identity = database.CreateContext<IdentityPatients.Infrastructure.Persistence.IdentityPatientsDbContext>(options => new(options));
+        var store = new SqlDoctorDayStore(scheduling);
+        var days = new DoctorDayService(new Rooms(), store, new(new TimeOnly(11, 0)));
+        var doctorIds = SeedCommand.DoctorRooms.Select(x => x.DoctorId).ToArray();
+        await SeedCommand.OpenDoctorDaysAsync(scheduling, days, Today, Ct);
+        await days.OpenAsync(doctorIds[0], Today.AddDays(SeedCommand.DaysAhead), SeedCommand.DoctorRooms[0].RoomId, Ct);
+        Assert.Equal(DoctorDayResult.Closed, await store.CloseAsync(doctorIds[1], Today, Ct));
+
+        var now = DateTime.UtcNow; var userId = Guid.NewGuid(); var staffId = Guid.NewGuid(); var roomId = Guid.NewGuid();
+        identity.Add(new IdentityPatients.Domain.Entities.AppUser { Id = userId, UserName = "seed-test-" + userId, PasswordHash = "test-only", IsActive = true, CreatedAtUtc = now });
+        identity.Add(new IdentityPatients.Domain.Entities.Staff { Id = staffId, AppUserId = userId, StaffCode = staffId.ToString(), FullName = "Ca test",
+            StaffType = IdentityPatients.Domain.Enums.StaffType.Doctor, IsActive = true, CreatedAtUtc = now });
+        identity.Add(new IdentityPatients.Domain.Entities.Room { Id = roomId, RoomNumber = roomId.ToString("N")[..10], RoomName = "Test", DepartmentName = "Test",
+            RoomType = IdentityPatients.Domain.Enums.RoomType.Laboratory, IsActive = true });
+        identity.Add(new IdentityPatients.Domain.Entities.StaffShiftAssignment { Id = Guid.NewGuid(), StaffId = staffId, RoomId = roomId, ShiftDate = Today,
+            ShiftName = IdentityPatients.Domain.Enums.ShiftName.Morning, StartsAtUtc = IctUtc(Today, 7), EndsAtUtc = IctUtc(Today, 12), IsShiftLeader = true });
+        await identity.SaveChangesAsync(Ct);
+
+        for (var run = 0; run < 2; run++)
+            await SeedCommand.OpenAllDayForTestingAsync(scheduling, identity, Today, Ct);
+
+        var quotas = await scheduling.Set<DoctorDayQuota>().AsNoTracking().Where(x => doctorIds.Contains(x.DoctorId)).ToListAsync(Ct);
+        foreach (var q in quotas.Where(x => x.IsOpen && x.ServiceDate < Today.AddDays(SeedCommand.DaysAhead)))
+        {
+            Assert.Equal(IctUtc(q.ServiceDate.AddDays(1), 0), q.BookingCutoffTimeUtc);
+            Assert.Equal(IctUtc(q.ServiceDate.AddDays(1), 0), q.CheckInDeadlineUtc);
+        }
+        Assert.Equal(IctUtc(Today, 9, 30), quotas.Single(x => !x.IsOpen).BookingCutoffTimeUtc);
+        Assert.Equal(IctUtc(Today.AddDays(SeedCommand.DaysAhead), 9, 30),
+            quotas.Single(x => x.ServiceDate == Today.AddDays(SeedCommand.DaysAhead)).BookingCutoffTimeUtc);
+
+        var shifts = await identity.StaffShiftAssignments.AsNoTracking().Where(x => x.StaffId == staffId).OrderBy(x => x.ShiftDate).ToListAsync(Ct);
+        Assert.Equal(SeedCommand.DaysAhead, shifts.Count);
+        Assert.All(shifts, s =>
+        {
+            Assert.Equal((roomId, IdentityPatients.Domain.Enums.ShiftName.FullDay, true), (s.RoomId, s.ShiftName, s.IsShiftLeader));
+            Assert.Equal((IctUtc(s.ShiftDate, 0), IctUtc(s.ShiftDate.AddDays(1), 0)), (s.StartsAtUtc, s.EndsAtUtc));
+        });
+    }
+
+    private static DateTime IctUtc(DateOnly date, int hour, int minute = 0) =>
+        DateTime.SpecifyKind(date.ToDateTime(new TimeOnly(hour, minute)).AddHours(-7), DateTimeKind.Utc);
+
     [Fact]
     public async Task Seeds_price_list_and_doctor_days_once_and_keeps_closed_days_closed()
     {
