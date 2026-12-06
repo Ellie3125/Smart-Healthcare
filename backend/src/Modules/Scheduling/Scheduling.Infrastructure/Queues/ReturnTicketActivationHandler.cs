@@ -47,9 +47,11 @@ public sealed class ReturnTicketActivationHandler(SchedulingDbContext db, IClini
             if (await db.Set<ServiceStation>().AnyAsync(x => x.RoomId == ticket.TargetRoomId, t)
                 && !await db.Set<ServiceStation>().AnyAsync(x => x.RoomId == ticket.TargetRoomId && x.IsActive, t))
                 throw new ReturnTicketActivationDeferredException("OriginalDoctorOrRoomUnavailable");
-            if (await db.Set<ActivePatientEngagement>().AnyAsync(x => x.PatientId == encounter.PatientId, t))
-                throw new ReturnTicketActivationDeferredException("PatientBusy");
             var now = await clock.GetUtcNowAsync(t);
+            // Engagement của ngày trước (vé gọi mà không bấm Xong) không tính là đang bận (FIX-034).
+            var dayStart = SqlQueueStore.StartOfVietnamDayUtc(now);
+            if (await db.Set<ActivePatientEngagement>().AnyAsync(x => x.PatientId == encounter.PatientId && x.AcquiredAtUtc >= dayStart, t))
+                throw new ReturnTicketActivationDeferredException("PatientBusy");
             var updated = await db.Set<QueueTicket>().Where(q => q.Id == ticket.Id && q.QueueStatus == QueueStatus.Deferred)
                 .ExecuteUpdateAsync(s => s.SetProperty(q => q.QueueStatus, QueueStatus.Waiting).SetProperty(q => q.ActivatedAtUtc, now), t);
             if (updated == 0) return;
