@@ -4,10 +4,11 @@
 // Chatbot chạy thường trực (chốt 18/11/2026); OLLAMA_BASE_URL trống thì chatbot ở trạng thái tạm ngưng.
 pipeline {
   agent any
-  // GitHub gọi /github-webhook/ khi push (OPS-003); poll 15 phút là dự phòng khi webhook lỡ.
+  // GitHub gọi /github-webhook/ khi push (OPS-003). Poll 5 phút giữ nguyên tới khi webhook chạy ổn (Recent Deliveries 200),
+  // sau đó có thể giãn ra làm dự phòng.
   triggers {
     githubPush()
-    pollSCM('H/15 * * * *')
+    pollSCM('H/5 * * * *')
   }
   options {
     disableConcurrentBuilds()
