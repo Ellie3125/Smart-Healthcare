@@ -230,22 +230,21 @@ export const DoctorPage: React.FC = () => {
 
       {/* Stitch ca138e8e: 12-col desktop split (left dual queues, right active workspace) */}
       <div className="grid gap-5 lg:grid-cols-12 items-start">
-        {/* DR01 Dual Queue — CHỈ có nút "Gọi người tiếp theo" do Backend chọn */}
+        {/* DR01 Dual Queue — 1 nút "Gọi người tiếp theo" chung (ưu tiên Quay lại sau CLS, hết thì Khám đầu) */}
         <div className="space-y-4 lg:col-span-4">
-          <Card
-            title={`Hàng đợi Khám đầu (${initialQueue.length})`}
-            actions={
-              <Button
-                size="sm"
-                variant="primary"
-                leftIcon={<PhoneForwarded className="h-3.5 w-3.5" />}
-                loading={callNextMutation.isPending}
-                onClick={() => callNextMutation.mutate('Initial')}
-              >
-                Gọi người tiếp theo
-              </Button>
-            }
+          <Button
+            size="sm"
+            variant="primary"
+            className="w-full justify-center"
+            leftIcon={<PhoneForwarded className="h-3.5 w-3.5" />}
+            loading={callNextMutation.isPending}
+            disabled={clsReturnQueue.length === 0 && initialQueue.length === 0}
+            onClick={() => callNextMutation.mutate(clsReturnQueue.length > 0 ? 'ClsReturn' : 'Initial')}
           >
+            Gọi người tiếp theo
+          </Button>
+
+          <Card title={`Hàng đợi Khám đầu (${initialQueue.length})`}>
             <ul className="space-y-2 text-xs">
               {initialQueue.map((q) => (
                 <li
@@ -266,20 +265,7 @@ export const DoctorPage: React.FC = () => {
             </ul>
           </Card>
 
-          <Card
-            title={`Hàng đợi Quay lại sau CLS (${clsReturnQueue.length})`}
-            actions={
-              <Button
-                size="sm"
-                variant="secondary"
-                leftIcon={<PhoneForwarded className="h-3.5 w-3.5" />}
-                loading={callNextMutation.isPending}
-                onClick={() => callNextMutation.mutate('ClsReturn')}
-              >
-                Gọi người tiếp theo
-              </Button>
-            }
-          >
+          <Card title={`Hàng đợi Quay lại sau CLS (${clsReturnQueue.length})`}>
             <ul className="space-y-2 text-xs">
               {clsReturnQueue.map((q) => (
                 <li
