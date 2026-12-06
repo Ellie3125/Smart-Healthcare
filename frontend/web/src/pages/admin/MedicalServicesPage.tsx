@@ -17,6 +17,7 @@ import {
 } from '../../shared/ui';
 import { extractFriendlyError } from '../../shared/lib/errors';
 import { CATALOG_CACHE_OPTIONS } from '../../shared/api/cacheTimes';
+import type { MedicalServiceCatalogItem } from '../../types/staffWorkflow';
 
 export const MedicalServicesPage: React.FC = () => {
   const queryClient = useQueryClient();
@@ -26,6 +27,8 @@ export const MedicalServicesPage: React.FC = () => {
   const [name, setName] = useState('');
   const [category, setCategory] = useState('Laboratory');
   const [roomId, setRoomId] = useState('');
+  const [roomTarget, setRoomTarget] = useState<MedicalServiceCatalogItem | null>(null);
+  const [extraRoomId, setExtraRoomId] = useState('');
   const roomsQuery = useQuery({
     queryKey: ['admin', 'rooms'],
     queryFn: () => adminOpsApi.listRooms(),
@@ -56,6 +59,39 @@ export const MedicalServicesPage: React.FC = () => {
     },
     onError: (err) => pushToast(extractFriendlyError(err).message, 'danger'),
   });
+
+  const toggleServiceMutation = useMutation({
+    mutationFn: (svc: MedicalServiceCatalogItem) =>
+      adminOpsApi.updateMedicalService(svc.id, {
+        name: svc.name,
+        category: svc.category,
+        roomId: svc.roomId,
+        isMandatoryDefault: svc.isMandatoryDefault,
+        isActive: !svc.isActive,
+      }),
+    onSuccess: () => {
+      pushToast('Đã cập nhật trạng thái dịch vụ CLS.', 'success');
+      queryClient.invalidateQueries({ queryKey: ['admin', 'cls-services'] });
+      queryClient.invalidateQueries({ queryKey: ['staff', 'doctor-cls-services'] });
+    },
+    onError: (err) => pushToast(extractFriendlyError(err).message, 'danger'),
+  });
+
+  const setRoomMutation = useMutation({
+    mutationFn: ({ serviceId, targetRoomId, isActive }: { serviceId: string; targetRoomId: string; isActive: boolean }) =>
+      adminOpsApi.setMedicalServiceRoom(serviceId, targetRoomId, isActive),
+    onSuccess: () => {
+      pushToast('Đã cập nhật phòng thực hiện dịch vụ CLS.', 'success');
+      setExtraRoomId('');
+      queryClient.invalidateQueries({ queryKey: ['admin', 'cls-services'] });
+      queryClient.invalidateQueries({ queryKey: ['staff', 'doctor-cls-services'] });
+    },
+    onError: (err) => pushToast(extractFriendlyError(err).message, 'danger'),
+  });
+
+  const clsRooms = (roomsQuery.data ?? []).filter((r) => r.isActive && (!r.roomType || r.roomType !== 'Clinical'));
+  const roomNameMap = new Map((roomsQuery.data ?? []).map((r) => [r.id, r.name]));
+  const activeTarget = roomTarget ? (query.data ?? []).find((x) => x.id === roomTarget.id) ?? roomTarget : null;
 
   return (
     <div className="space-y-5">
@@ -88,9 +124,28 @@ export const MedicalServicesPage: React.FC = () => {
               header: 'Phòng hoạt động',
               render: (r) => (
                 <StatusPill
-                  status={r.hasActiveRoom ? 'Active' : 'Inactive'}
-                  labelOverride={r.hasActiveRoom ? 'Phòng đang mở' : 'Ngưng phòng máy'}
+                  status={r.isActive && r.hasActiveRoom ? 'Active' : 'Inactive'}
+                  labelOverride={!r.isActive ? 'Tạm ngưng DV' : r.hasActiveRoom ? 'Phòng đang mở' : 'Ngưng phòng máy'}
                 />
+              ),
+            },
+            {
+              key: 'act',
+              header: 'Thao tác',
+              render: (r) => (
+                <div className="flex flex-wrap gap-1.5">
+                  <Button size="sm" variant="outline" onClick={() => setRoomTarget(r)}>
+                    Phòng thực hiện
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    loading={toggleServiceMutation.isPending}
+                    onClick={() => toggleServiceMutation.mutate(r)}
+                  >
+                    {r.isActive ? 'Tạm dừng' : 'Kích hoạt'}
+                  </Button>
+                </div>
               ),
             },
           ]}
@@ -139,12 +194,84 @@ export const MedicalServicesPage: React.FC = () => {
                 value={roomId}
                 placeholder="Chọn phòng"
                 onChange={(e) => setRoomId(e.target.value)}
-                options={(roomsQuery.data ?? []).filter((r) => r.isActive).map((r) => ({ value: r.id, label: r.name }))}
+                options={clsRooms.map((r) => ({ value: r.id, label: r.name }))}
               />
             )}
           </FormField>
           <p className="text-xs text-on-surface-variant">Đơn giá dịch vụ CLS quản lý trong bảng giá, không nhập ở đây.</p>
         </div>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(activeTarget)}
+        onClose={() => setRoomTarget(null)}
+        title={`Phòng thực hiện: ${activeTarget?.code ?? ''} — ${activeTarget?.name ?? ''}`}
+        footer={<Button variant="outline" onClick={() => setRoomTarget(null)}>Đóng</Button>}
+      >
+        {activeTarget ? (
+          <div className="space-y-4">
+            <div className="space-y-2">
+              {(activeTarget.rooms ?? []).map((rm) => {
+                const isDefault = rm.roomId === activeTarget.roomId;
+                return (
+                  <div key={rm.roomId} className="flex items-center justify-between gap-2 rounded-xl bg-surface-container-low/70 p-3 text-xs">
+                    <div>
+                      <span className="font-semibold text-on-surface">{roomNameMap.get(rm.roomId) || rm.roomId}</span>
+                      {isDefault ? <span className="ml-2 text-primary font-semibold">(Mặc định)</span> : null}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <StatusPill status={rm.isActive ? 'Active' : 'Inactive'} />
+                      {!isDefault ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          loading={setRoomMutation.isPending}
+                          onClick={() =>
+                            setRoomMutation.mutate({
+                              serviceId: activeTarget.id,
+                              targetRoomId: rm.roomId,
+                              isActive: !rm.isActive,
+                            })
+                          }
+                        >
+                          {rm.isActive ? 'Tắt phòng' : 'Bật phòng'}
+                        </Button>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="flex items-end gap-2 border-t border-surface-container-high pt-3">
+              <div className="flex-1">
+                <FormField label="Thêm phòng CLS thực hiện">
+                  {(props) => (
+                    <Select
+                      {...props}
+                      value={extraRoomId}
+                      placeholder="Chọn phòng CLS"
+                      onChange={(e) => setExtraRoomId(e.target.value)}
+                      options={clsRooms
+                        .filter((r) => !(activeTarget.rooms ?? []).some((m) => m.roomId === r.id))
+                        .map((r) => ({ value: r.id, label: r.name }))}
+                    />
+                  )}
+                </FormField>
+              </div>
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={!extraRoomId}
+                loading={setRoomMutation.isPending}
+                onClick={() =>
+                  setRoomMutation.mutate({ serviceId: activeTarget.id, targetRoomId: extraRoomId, isActive: true })
+                }
+              >
+                Gán phòng
+              </Button>
+            </div>
+          </div>
+        ) : null}
       </Dialog>
     </div>
   );

@@ -206,6 +206,56 @@ describe('Patient Web', () => {
     expect(screen.queryByText(/Lê Thị Hoa/i)).not.toBeInTheDocument();
   });
 
+  it('TV01b: renders real backend public display payload (?roomId=...) with zero PII', async () => {
+    patientApiMock.override('GET', '/api/scheduling/public/display', (_url, _body, _params, query) => {
+      expect(query?.get('roomId')).toBe('33333333-3333-3333-3333-333333330011');
+      return {
+        data: {
+          tickets: [
+            { ticketNumber: 'q-1', sequenceNumber: 5, displayNumber: 'PK01-005' },
+            { ticketNumber: 'q-2', sequenceNumber: 6, displayNumber: 'PK01-006' },
+          ],
+        },
+      };
+    });
+    renderWithProviders(
+      <PublicDisplayPage />,
+      ['/display?roomId=33333333-3333-3333-3333-333333330011'],
+      '/display',
+    );
+    expect(await screen.findByText('PK01-005')).toBeInTheDocument();
+    expect(screen.getByText('PK01-006')).toBeInTheDocument();
+  });
+
+  it('B02: booking doctors page filters out NeedsReselection attempts and shows active Held attempt', async () => {
+    patientApiMock.override('GET', '/api/scheduling/patient/booking-attempts/recoverable', () => ({
+      data: [
+        {
+          bookingAttemptId: 'att-expired',
+          patientId: 'prof-self',
+          serviceDate: '2026-12-07',
+          status: 'NeedsReselection',
+          currentStep: 'DoctorSelection',
+          expiresAtUtc: null,
+          allowedActions: ['Hold'],
+        },
+        {
+          bookingAttemptId: 'att-held',
+          patientId: 'prof-self',
+          doctorId: 'doc-1',
+          serviceDate: '2026-12-07',
+          status: 'Held',
+          currentStep: 'Payment',
+          expiresAtUtc: new Date(Date.now() + 240000).toISOString(),
+          allowedActions: ['ContinuePayment'],
+        },
+      ],
+    }));
+    renderWithProviders(<BookingDoctorsPage />, ['/booking'], '/booking');
+    expect(await screen.findByText(/Bạn đang có giữ chỗ chưa hoàn tất thanh toán/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Tiếp tục thanh toán/i })).toHaveAttribute('href', '/booking/attempt/att-held');
+  });
+
   it('B01: booking doctors page omits removed notes, subtitle, and policy box', async () => {
     patientApiMock.override('GET', '/api/scheduling/patient/doctors', () => ({
       data: { serviceDate: '2026-11-27', page: 1, pageSize: 12, hasMore: false, items: [] },

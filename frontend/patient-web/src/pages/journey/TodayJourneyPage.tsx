@@ -32,10 +32,20 @@ export const TodayJourneyPage: React.FC = () => {
       ['JourneyUpdated', 'QueueCalled'],
       {
         onStatusChange: setRtStatus,
+        onReconnected: () => {
+          queryClient.invalidateQueries({ queryKey: ['patient', 'today-journey'] });
+        },
         onEvent: (eventName, payload) => {
-          const text =
-            typeof payload === 'object' && payload !== null && 'message' in payload
-              ? String((payload as { message?: string }).message)
+          const p = (typeof payload === 'object' && payload !== null ? payload : {}) as {
+            message?: string;
+            displayNumber?: string | null;
+            ticketNumber?: string;
+          };
+          const ticketLabel = p.displayNumber || p.ticketNumber;
+          const text = p.message
+            ? String(p.message)
+            : eventName === 'QueueCalled' && ticketLabel
+              ? `Đang mời số ${ticketLabel} vào phòng`
               : `Cập nhật trạng thái khám (${eventName})`;
           setLiveAnnouncement(text);
           queryClient.invalidateQueries({ queryKey: ['patient', 'today-journey'] });
@@ -97,7 +107,7 @@ export const TodayJourneyPage: React.FC = () => {
           </div>
           <div>
             <p className="font-bold text-base">Thông báo lượt gọi hiện tại</p>
-            <p className="mt-1">{liveAnnouncement || j.currentCallText || 'Vui lòng theo dõi bảng gọi số tại khu vực chờ.'}</p>
+            <p className="mt-1">{j.currentCallText || liveAnnouncement || 'Vui lòng theo dõi bảng gọi số tại khu vực chờ.'}</p>
           </div>
         </div>
       </div>

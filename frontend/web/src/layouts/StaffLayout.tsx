@@ -54,6 +54,10 @@ export const StaffLayout: React.FC = () => {
       () => localStorage.getItem('token'),
       ['NotificationReceived', 'QueueUpdated', 'SessionReplaced', 'AppointmentsUpdated'],
       {
+        onReconnected: () => {
+          queryClient.invalidateQueries({ queryKey: ['staff'] });
+          queryClient.invalidateQueries({ queryKey: ['reception'] });
+        },
         onEvent: (eventName, payload) => {
           if (eventName === 'SessionReplaced') {
             navigate('/session-replaced', { replace: true });

@@ -55,9 +55,11 @@ export const AppointmentTicketPage: React.FC = () => {
               Vé Khám Bệnh Điện Tử
             </span>
             <h1 className="text-xl font-bold mt-0.5">Vé khám {t.appointmentCode}</h1>
-            <p className="text-xs text-white/85 mt-0.5">
-              {t.specialtyName} • {t.roomName}
-            </p>
+            {(t.specialtyName || t.roomName) ? (
+              <p className="text-xs text-white/85 mt-0.5">
+                {[t.specialtyName, t.roomName].filter(Boolean).join(' • ')}
+              </p>
+            ) : null}
           </div>
           <StatusPill status={t.status} />
         </div>
@@ -98,9 +100,9 @@ export const AppointmentTicketPage: React.FC = () => {
               </dd>
             </div>
             <div className="col-span-2 rounded-xl bg-surface-container-low/75 p-3.5">
-              <dt className="text-xs text-on-surface-variant">Bác sĩ &amp; Phòng khám</dt>
+              <dt className="text-xs text-on-surface-variant">{t.roomName ? 'Bác sĩ & Phòng khám' : 'Bác sĩ khám'}</dt>
               <dd className="mt-0.5 font-semibold text-on-surface">
-                {t.doctorName} — {t.roomName}
+                {[t.doctorName, t.roomName].filter(Boolean).join(' — ') || '—'}
               </dd>
             </div>
           </dl>

@@ -60,6 +60,14 @@ export const BookingDoctorsPage: React.FC = () => {
 
   const doctors = doctorsQuery.data?.items ?? [];
   const recoverable = recoverableQuery.data ?? [];
+  const activeHold = recoverable.find((a) => {
+    const exp = a.expiresAtUtc ?? a.expiresAt;
+    const isHeld =
+      a.status === 'Held' || a.status === 'WaitingPayment' || a.status === 'Hold' || a.status === 'PendingPayment';
+    return isHeld && (!exp || Date.parse(exp) > Date.now());
+  });
+  const activeHoldDoctorName =
+    activeHold?.doctorName || (activeHold?.doctorId ? doctors.find((d) => d.doctorId === activeHold.doctorId)?.fullName : undefined);
 
   return (
     <div className="space-y-6">
@@ -77,20 +85,25 @@ export const BookingDoctorsPage: React.FC = () => {
         </Link>
       </div>
 
-      {recoverable.length > 0 ? (
+      {activeHold ? (
         <Banner
           tone="warning"
           title="Bạn đang có giữ chỗ chưa hoàn tất thanh toán"
           action={
-            <Link to={`/booking/attempt/${recoverable[0].bookingAttemptId}`}>
+            <Link to={`/booking/attempt/${activeHold.bookingAttemptId}`}>
               <Button size="sm" variant="warning">
                 Tiếp tục thanh toán
               </Button>
             </Link>
           }
         >
-          Phiên giữ chỗ cho bác sĩ <strong>{recoverable[0].doctorName}</strong> ngày{' '}
-          <DateTimeText value={recoverable[0].serviceDate} mode="date" /> đang chờ hoàn tất.
+          Phiên giữ chỗ
+          {activeHoldDoctorName ? (
+            <>
+              {' '}cho bác sĩ <strong>{activeHoldDoctorName}</strong>
+            </>
+          ) : null}{' '}
+          ngày <DateTimeText value={activeHold.serviceDate} mode="date" /> đang chờ hoàn tất.
         </Banner>
       ) : null}
 

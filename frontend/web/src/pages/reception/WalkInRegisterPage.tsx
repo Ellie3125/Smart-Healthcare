@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Printer } from 'lucide-react';
 import { receptionApi } from '../../api/receptionApi';
@@ -25,7 +25,11 @@ export const WalkInRegisterPage: React.FC = () => {
   const [patient, setPatient] = useState<{ id: string; patientName: string } | null>(null);
   const [selectedDoctorId, setSelectedDoctorId] = useState('');
   const [issuedTicket, setIssuedTicket] = useState<{ appointmentCode: string; ticketNumber: string; queueNumber: number } | null>(null);
-  const [idemKey] = useState(() => createIdempotencyKey('walkin'));
+  const idemKey = useMemo(
+    () => createIdempotencyKey('walkin'),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [patient?.id, selectedDoctorId],
+  );
 
   const today = getVNDateISO();
   const doctorsQuery = useQuery({
@@ -185,6 +189,7 @@ export const WalkInRegisterPage: React.FC = () => {
                 setStep(0);
                 setKeyword('');
                 setPatient(null);
+                setSelectedDoctorId('');
                 setIssuedTicket(null);
               }}
             >
