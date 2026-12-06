@@ -20,17 +20,6 @@ services:
     environment:
       JAVA_OPTS: -Xmx512m
     mem_limit: 1g
-
-  # Webhook GitHub (OPS-003, tùy chọn): tunnel Cloudflare riêng của Jenkins, chỉ để GitHub gọi /github-webhook/.
-  # Public hostname cấu hình trên dashboard: path ^/github-webhook/?$ → http://jenkins:8080; đường khác 404 (không mở UI).
-  # Bật: JENKINS_HOOK_TUNNEL_TOKEN=<token> DOCKER_GID=... docker compose -f infrastructure/jenkins/compose.yaml --profile hook up -d
-  cloudflared:
-    profiles: [hook]
-    image: cloudflare/cloudflared:2025.11.1
-    command: ["tunnel", "--no-autoupdate", "run"]
-    environment:
-      # Không đặt :? vì compose kiểm biến cả khi profile hook tắt; trống thì cloudflared tự dừng báo thiếu token.
-      TUNNEL_TOKEN: ${JENKINS_HOOK_TUNNEL_TOKEN:-}
-    depends_on: [jenkins]
-    restart: unless-stopped
-    mem_limit: 128m
+# Webhook GitHub: tunnel Cloudflare riêng cho /github-webhook/ do pipeline (Jenkinsfile, stage "Tunnel webhook") tự bật
+# bằng token trong credential riêng "jenkins-hook-tunnel" (Secret text); container sh-jenkins-hook chạy trên mạng mặc định
+# của project này để gọi http://jenkins:8080 (OPS-004).

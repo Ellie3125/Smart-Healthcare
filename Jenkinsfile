@@ -104,6 +104,44 @@ pipeline {
         }
       }
     }
+    stage('Tunnel webhook') {
+      // Tunnel Cloudflare riêng cho /github-webhook/ (OPS-004). Đặc quyền tối thiểu: token nằm ở credential riêng
+      // "jenkins-hook-tunnel" (Secret text), chỉ stage này nhận; stage deploy không thấy token, stage này không thấy staging-env.
+      // Chưa có credential thì bỏ qua (Jenkins vẫn kiểm repo theo pollSCM). Chỉ tạo lại container khi token đổi; không in token.
+      steps {
+        script {
+          try {
+            withCredentials([string(credentialsId: 'jenkins-hook-tunnel', variable: 'HOOK_TOKEN')]) {
+              sh '''#!/usr/bin/env bash
+            set -euo pipefail
+            NAME=sh-jenkins-hook
+            if [ -z "${HOOK_TOKEN:-}" ]; then
+              echo "Credential jenkins-hook-tunnel rỗng: bỏ qua tunnel webhook."
+              exit 0
+            fi
+            SUM=$(printf '%s' "$HOOK_TOKEN" | sha256sum | cut -c1-16)
+            # Cùng mạng Docker với container Jenkins để cloudflared gọi được http://jenkins:8080.
+            NET=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$(hostname)" | awk '{print $1}')
+            CUR=$(docker inspect -f '{{index .Config.Labels "sh.token-sum"}} {{.State.Running}}' "$NAME" 2>/dev/null || true)
+            if [ "$CUR" = "$SUM true" ]; then
+              echo "Tunnel webhook đang chạy, token không đổi."
+              exit 0
+            fi
+            docker rm -f "$NAME" >/dev/null 2>&1 || true
+            TUNNEL_TOKEN="$HOOK_TOKEN" docker run -d --name "$NAME" --restart unless-stopped --memory 128m \
+              --network "$NET" --label "sh.token-sum=$SUM" -e TUNNEL_TOKEN \
+              cloudflare/cloudflared:2025.11.1 tunnel --no-autoupdate run >/dev/null
+            echo "Đã bật tunnel webhook ($NAME) trên mạng $NET."
+          '''
+            }
+          } catch (err) {
+            // Chỉ nuốt lỗi "chưa tạo credential"; lỗi khác (docker...) vẫn làm stage đỏ.
+            if (!(err.message ?: '').contains("'jenkins-hook-tunnel'")) { throw err }
+            echo 'Chưa có credential jenkins-hook-tunnel: bỏ qua tunnel webhook.'
+          }
+        }
+      }
+    }
     stage('Dọn image cũ') {
       steps {
         // Giữ 2 tag mới nhất mỗi image để rollback nhanh.
