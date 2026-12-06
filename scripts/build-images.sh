@@ -26,7 +26,7 @@ done
 echo "== build web"
 docker build -f infrastructure/docker/frontend.Dockerfile --build-context nginx=infrastructure/nginx \
   --build-arg PATIENT_PORTAL_URL="$PATIENT_PORTAL_URL" -t "$PREFIX/web:$TAG" frontend
-# SKIP_CHATBOT=1: Staging chưa bật chatbot, không build image chatbot.
+# SKIP_CHATBOT=1: không build image chatbot (mặc định có build: Staging chạy chatbot thường trực, BOT-08).
 names=(api worker migrator web)
 if [ "${SKIP_CHATBOT:-0}" != 1 ]; then
   echo "== build chatbot"
