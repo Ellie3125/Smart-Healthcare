@@ -16,6 +16,7 @@ using Xunit;
 
 namespace IdentityPatients.Tests;
 
+[Collection(IdentityDatabaseCollection.Name)]
 public sealed class EmailVerificationTests
 {
     private sealed class Clock : IDbClock

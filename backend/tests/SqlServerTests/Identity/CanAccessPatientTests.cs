@@ -8,6 +8,7 @@ using Xunit;
 
 namespace IdentityPatients.Tests;
 
+[Collection(IdentityDatabaseCollection.Name)]
 public sealed class CanAccessPatientTests
 {
     private static async Task SeedRoleAndUserAsync(IdentityPatientsDbContext context, Guid userId, string roleName, bool isActive = true)
