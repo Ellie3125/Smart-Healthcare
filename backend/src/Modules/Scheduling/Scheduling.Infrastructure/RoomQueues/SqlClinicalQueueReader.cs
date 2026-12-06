@@ -37,7 +37,11 @@ internal sealed class SqlClinicalQueueReader(SchedulingDbContext db) : IClinical
             .ThenByDescending(x => x.Appointment.ConfirmedAtUtc).ThenBy(x => x.Appointment.Id).FirstOrDefaultAsync(ct);
         var tickets = encounterId is null ? [] : await db.Set<QueueTicket>().AsNoTracking()
             .Where(t => t.EncounterId == encounterId && t.QueuedAtUtc >= start && t.QueuedAtUtc < start.AddDays(1) && t.QueueStatus != QueueStatus.Cancelled)
-            .OrderBy(t => t.QueuedAtUtc).ThenBy(t => t.SequenceNumber).ThenBy(t => t.Id)
+            // Chặng theo đợt: vé CLS và vé quay lại của một đợt chỉ định cùng IssuedAtUtc; trong đợt xếp khám đầu → CLS → quay lại
+            // (trước đây xếp theo QueuedAtUtc rồi số thứ tự, nên vé quay lại chưa kích hoạt R001 đứng trước vé CLS).
+            .OrderBy(t => t.IssuedAtUtc)
+            .ThenBy(t => t.TicketType == TicketType.InitialConsultation ? 0 : t.TicketType == TicketType.CLS ? 1 : 2)
+            .ThenBy(t => t.SequenceNumber).ThenBy(t => t.Id)
             .Select(t => new JourneyQueueTicket(t.Id, t.TargetRoomId, t.ServiceOrderItemId, t.TicketNumber, t.TicketType.ToString(), t.QueueStatus.ToString(),
                 t.QueuedAtUtc, t.CalledAtUtc, t.ServedAtUtc, t.CompletedAtUtc, t.SequenceNumber)).ToListAsync(ct);
         return new(appointment?.Appointment.Id, appointment?.AssignedRoomId, appointment?.Appointment.Status.ToString(), tickets);

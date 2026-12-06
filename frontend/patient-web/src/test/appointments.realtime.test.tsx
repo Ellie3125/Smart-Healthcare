@@ -89,10 +89,11 @@ describe('AppointmentsUpdated qua /hubs/patient', () => {
     expect(screen.getByRole('button', { name: /Xem vé khám QR/i })).toBeInTheDocument();
   });
 
-  it('trang Hành trình hôm nay nhận QueueCalled, JourneyUpdated và tải lại qua API khi tự nối lại', async () => {
+  it('trang Hành trình hôm nay ẩn badge kết nối và vẫn nhận QueueCalled, JourneyUpdated, tự nối lại', async () => {
     const spy = vi.spyOn(clinicalApi, 'getTodayJourney');
     renderPage(<TodayJourneyPage />);
     await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText(/Đang kết nối trực tiếp|Đang đồng bộ lại/i)).not.toBeInTheDocument();
 
     act(() => hub.onEvent!('QueueCalled', { ticketNumber: 't-1', displayNumber: 'PK01-001' }));
     await waitFor(() => expect(spy).toHaveBeenCalledTimes(2));

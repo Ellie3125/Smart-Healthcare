@@ -119,6 +119,28 @@ public sealed class ReturnTicketActivationTests
         await f.Deliver(f.Event); Assert.Null((await f.Ticket()).ActivatedAtUtc); Assert.Equal(0, await f.CountOutbox());
     }
 
+    // Sự kiện đã hết lượt thử khi kết quả chưa đủ; điều kiện đủ sau đó thì job quét kích hoạt, chỉ với vé của hôm nay.
+    [Fact]
+    public async Task Job_activates_today_ticket_left_deferred_after_the_event_gave_up()
+    {
+        await using var f = await Fixture.Create();
+        Assert.Equal(0, await f.RunJob());   // vé của hôm qua không được quét
+        Assert.Equal(QueueStatus.Deferred, (await f.Ticket()).QueueStatus);
+
+        await using (var scope = f.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<SchedulingDbContext>().Set<QueueTicket>().Where(x => x.Id == f.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.IssuedAtUtc, DateTime.UtcNow), Ct);
+        f.Clinical.Published = false;
+        await Assert.ThrowsAsync<ReturnTicketActivationDeferredException>(() => f.Deliver(f.Event));
+        Assert.Equal(0, await f.RunJob());
+
+        f.Clinical.Published = true;
+        Assert.Equal(1, await f.RunJob());
+        Assert.Equal(QueueStatus.Waiting, (await f.Ticket()).QueueStatus);
+        Assert.Equal(1, await f.CountOutbox());
+        Assert.Equal(0, await f.RunJob());
+    }
+
     [Fact]
     public async Task Publishing_failure_rolls_back_activation_audit_and_processed_marker()
     {
@@ -158,6 +180,8 @@ public sealed class ReturnTicketActivationTests
         }
         public async Task Deliver(Clinical.Contracts.ResultPublished e)
         { await using var s = Services.CreateAsyncScope(); await s.ServiceProvider.GetRequiredService<IIntegrationEventHandler<Clinical.Contracts.ResultPublished>>().HandleAsync(e, Ct); }
+        public async Task<int> RunJob()
+        { await using var s = Services.CreateAsyncScope(); return await s.ServiceProvider.GetRequiredService<ReturnTicketActivationJob>().RunAsync(Ct); }
         public async Task<QueueTicket> Ticket()
         { await using var s = Services.CreateAsyncScope(); return await s.ServiceProvider.GetRequiredService<SchedulingDbContext>().Set<QueueTicket>().AsNoTracking().SingleAsync(x => x.Id == Id, Ct); }
         public async Task<int> CountAudit()
