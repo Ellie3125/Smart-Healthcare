@@ -69,4 +69,12 @@ public static class DependencyInjection
             .AddScoped<IConfirmationStore, SqlConfirmationStore>()
             // AppointmentChangeService (cần IBillingModule) đăng ký ở Scheduling.Api cùng route đổi/hủy.
             .AddScoped<IAppointmentChangeStore, SqlAppointmentChangeStore>();
+
+    /// <summary>Tự gọi cho station chờ người (QUE-001). Worker gọi sau AddNotificationsInfrastructure: dispatcher chạy handler
+    /// theo thứ tự đăng ký, nên bệnh nhân nhận "vé quay lại đã kích hoạt" trước "đến lượt".</summary>
+    public static IServiceCollection AddSchedulingAutoCall(this IServiceCollection services) =>
+        services.AddScoped<IIntegrationEventHandler<Scheduling.Contracts.TicketCheckedIn>>(provider =>
+                ActivatorUtilities.CreateInstance<Queues.AutoCallHandler>(provider))
+            .AddScoped<IIntegrationEventHandler<Scheduling.Contracts.ReturnTicketActivated>>(provider =>
+                ActivatorUtilities.CreateInstance<Queues.AutoCallHandler>(provider));
 }

@@ -37,6 +37,8 @@ public static class DependencyInjection
             .AddScoped<IIntegrationEventHandler<AppointmentCancelled>>(provider =>
                 ActivatorUtilities.CreateInstance<AppointmentNotificationHandler>(provider))
             .AddScoped<Shared.Abstractions.IIntegrationEventHandler<Scheduling.Contracts.QueueCalled>>(provider =>
-                ActivatorUtilities.CreateInstance<QueueCalledRealtimeHandler>(provider));
+                ActivatorUtilities.CreateInstance<QueueCalledRealtimeHandler>(provider))
+            .AddScoped<Shared.Abstractions.IIntegrationEventHandler<Scheduling.Contracts.ReturnTicketActivated>>(provider =>
+                ActivatorUtilities.CreateInstance<ReturnTicketNotificationHandler>(provider));
     }
 }

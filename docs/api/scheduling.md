@@ -1,6 +1,6 @@
 # Contract module Scheduling
 
-- contract_version: **v0.17** (Draft, chờ trưởng nhóm duyệt; v0.4 Approved 12/11/2026)
+- contract_version: **v0.18** (Draft, chờ trưởng nhóm duyệt; v0.4 Approved 12/11/2026)
 - Trạng thái: **Approved** (H-02, trưởng nhóm duyệt 10/11/2026). Q1 đã chốt 17/11/2026; Q2–Q5 ở §6 vẫn là đề xuất cho tới khi trưởng nhóm chốt từng câu.
 - Người giữ: theo ownership.md mục 1. Task: W1-04.
 - Mã nguồn: `backend/src/Modules/Scheduling/Scheduling.Contracts/` (in-process), `Scheduling.Api/` (HTTP).
@@ -291,9 +291,11 @@ Phản hồi vé: `{ queueTicketId, ticketNumber, sequenceNumber, ticketType, qu
 `POST /api/scheduling/staff/rooms/{roomId:guid}/call-next`
 
 - Body tùy chọn `{ "stationId": "<uuid>" }`. Không gửi: dùng station đang hoạt động duy nhất của phòng; phòng chưa có station nào thì Scheduling tạo station mặc định `DEFAULT-<roomId:N>` (chốt 17/11/2026); phòng có nhiều station → 409 `StationRequired`.
-- Chọn vé `Waiting` của phòng vào hàng từ đầu ngày (`QueuedAtUtc`, giờ Việt Nam): vé quay lại phát hôm trước, kích hoạt hôm nay vẫn có. Hai nhóm: mới (khám đầu, CLS; theo `SequenceNumber`) và quay lại (theo `QueuedAtUtc`). Cả hai có người: 2 mới rồi 1 quay lại; đầu nhóm nào chờ ≥ 20 phút thì nhóm chờ lâu hơn được trước (chống bỏ đói).
+- Chọn vé `Waiting` của phòng vào hàng từ đầu ngày (`QueuedAtUtc`, giờ Việt Nam): vé quay lại phát hôm trước, kích hoạt hôm nay vẫn có. Hai nhóm: mới (khám đầu, CLS; theo `SequenceNumber`) và quay lại (theo `QueuedAtUtc`). Cả hai có người: nhóm mới trước; đầu nhóm quay lại chờ ≥ 20 phút và lâu hơn đầu nhóm mới thì nhóm quay lại được trước (v0.18, chốt 06/12/2026; bỏ luật 2 mới / 1 quay lại).
 - Với từng ứng viên: transaction ngắn, khóa bệnh nhân rồi station (`sp_getapplock`, cùng thứ tự ở mọi lệnh), kiểm lại station trống, bệnh nhân chưa ở điểm khác, vé còn `Waiting`; cấp `ActivePatientEngagement` + `ActiveStationAllocation`, vé → `Called`. Bệnh nhân đang ở điểm khác: bỏ qua, vé giữ `Waiting` và số gốc.
-- 200 vé được gọi. Station đã có người (bấm hai lần, hai người cùng bấm): 200 vé đang gọi đó với `alreadyCalled = true`, không cấp vé thứ hai. 204 không còn ai. Lỗi: 400 `InvalidInput` · 404 `StationNotFound` (phòng không hoạt động, station không thuộc phòng hoặc đã tắt) · 409 `StationRequired`.
+- 200 vé được gọi. Station đã có người (bấm hai lần, hai người cùng bấm): 200 vé đang gọi đó với `alreadyCalled = true`, không cấp vé thứ hai. 204 không còn ai.
+- Station chờ người (v0.18): 204 với lệnh của bác sĩ (không phải `RoomAccount`) thì station được đánh dấu chờ (`ServiceStation.AwaitingCallSinceUtc`, `AwaitingCallByUserId`) và hàng được đọc lại một lần. Worker nhận `TicketCheckedIn` hoặc `ReturnTicketActivated` của phòng: station đánh dấu trong 15 phút gần nhất được gọi thay người đã bấm, đúng luật chọn vé ở trên, phát `QueueCalled` như bấm tay (bệnh nhân nhận `QueueCalled`, màn hình phòng nhận `QueueUpdated`). Đánh dấu bị xóa khi station được cấp vé; station đã có người thì không gọi thêm và bỏ đánh dấu. Client không cần đổi: sau 204 chỉ cần lắng nghe `QueueUpdated` như hiện có.
+- `ReturnTicketActivated` (v0.18): Notifications ghi thông báo bệnh nhân kiểu `ReturnTicketActivated`, gửi `JourneyUpdated` tới web bệnh nhân và `QueueUpdated` tới phòng; payload `{ eventId, roomId, queueTicketId, ticketNumber, activatedAtUtc }` chỉ là tín hiệu tải lại REST. Lỗi: 400 `InvalidInput` · 404 `StationNotFound` (phòng không hoạt động, station không thuộc phòng hoặc đã tắt) · 409 `StationRequired`.
 
 `POST /api/scheduling/staff/tickets/{ticketId:guid}/start` · `/finish` · `/requeue`
 
@@ -363,3 +365,4 @@ Chỉ route và mục đích, để UI (W2-09) mock trước. Body, mã lỗi v�
 | v0.15 | 18/11/2026 | §4.6 thêm `GET /staff/my-rooms` để web nhân viên biết phòng làm việc hôm nay |
 | v0.16 | 18/11/2026 | §4.6 `my-rooms` trả thêm `stations` để web chọn vị trí khi phòng có nhiều vị trí (tránh 409 `StationRequired`) |
 | v0.17 | 19/11/2026 | `displayNumber` dễ đọc ở mọi phản hồi vé (§4.6, §4.8); danh sách lịch bệnh nhân theo hồ sơ được đại diện (gồm lịch tại quầy), lịch Counter không hủy/đổi online (§4.5, §4.7) |
+| v0.18 | 06/12/2026 | Gọi số: nhóm khám đầu trước nhóm quay lại, ngưỡng 20 phút cho nhóm quay lại; station chờ người tự gọi khi có check-in hoặc vé quay lại kích hoạt; thông báo `ReturnTicketActivated` (§4.8) |
