@@ -119,17 +119,16 @@ public sealed class ReturnTicketActivationTests
         await f.Deliver(f.Event); Assert.Null((await f.Ticket()).ActivatedAtUtc); Assert.Equal(0, await f.CountOutbox());
     }
 
-    // Sự kiện đã hết lượt thử khi kết quả chưa đủ; điều kiện đủ sau đó thì job quét kích hoạt, chỉ với vé của hôm nay.
+    // Sự kiện đã hết lượt thử khi kết quả chưa đủ; điều kiện đủ sau đó thì job quét kích hoạt (vé từ hôm qua trở lại, không cũ hơn).
     [Fact]
-    public async Task Job_activates_today_ticket_left_deferred_after_the_event_gave_up()
+    public async Task Job_activates_a_recent_ticket_left_deferred_after_the_event_gave_up()
     {
         await using var f = await Fixture.Create();
-        Assert.Equal(0, await f.RunJob());   // vé của hôm qua không được quét
+        await f.SetIssuedAsync(DateTime.UtcNow.AddDays(-2));
+        Assert.Equal(0, await f.RunJob());   // vé của hai ngày trước không được quét
         Assert.Equal(QueueStatus.Deferred, (await f.Ticket()).QueueStatus);
 
-        await using (var scope = f.Services.CreateAsyncScope())
-            await scope.ServiceProvider.GetRequiredService<SchedulingDbContext>().Set<QueueTicket>().Where(x => x.Id == f.Id)
-                .ExecuteUpdateAsync(s => s.SetProperty(x => x.IssuedAtUtc, DateTime.UtcNow), Ct);
+        await f.SetIssuedAsync(DateTime.UtcNow.AddDays(-1));
         f.Clinical.Published = false;
         await Assert.ThrowsAsync<ReturnTicketActivationDeferredException>(() => f.Deliver(f.Event));
         Assert.Equal(0, await f.RunJob());
@@ -139,6 +138,33 @@ public sealed class ReturnTicketActivationTests
         Assert.Equal(QueueStatus.Waiting, (await f.Ticket()).QueueStatus);
         Assert.Equal(1, await f.CountOutbox());
         Assert.Equal(0, await f.RunJob());
+    }
+
+    // Một vé ném lỗi khác (không phải hoãn) không chặn các vé sau trong cùng lượt quét.
+    [Fact]
+    public async Task Job_skips_a_failing_ticket_and_still_activates_the_next_one()
+    {
+        await using var f = await Fixture.Create();
+        await f.SetIssuedAsync(DateTime.UtcNow);
+        var broken = Guid.NewGuid(); f.Clinical.FailingEncounter = Guid.NewGuid();
+        await using (var scope = f.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SchedulingDbContext>();
+            db.Add(new QueueTicket { Id = broken, EncounterId = f.Clinical.FailingEncounter.Value, ServiceOrderId = Guid.NewGuid(), TargetRoomId = f.Room,
+                TicketNumber = $"TEST-{broken:N}", SequenceNumber = 2, TicketType = TicketType.ReturnConsultation, QueueStatus = QueueStatus.Deferred,
+                IssuedAtUtc = DateTime.UtcNow.AddMinutes(-30) });
+            await db.SaveChangesAsync(Ct);
+        }
+        try
+        {
+            Assert.Equal(1, await f.RunJob());
+            Assert.Equal(QueueStatus.Waiting, (await f.Ticket()).QueueStatus);
+        }
+        finally
+        {
+            await using var scope = f.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<SchedulingDbContext>().Set<QueueTicket>().Where(x => x.Id == broken).ExecuteDeleteAsync(Ct);
+        }
     }
 
     [Fact]
@@ -169,7 +195,7 @@ public sealed class ReturnTicketActivationTests
             f.Clinical.Order = new(f.Order, f.Encounter, 1, DateTime.UtcNow, f.Doctor, "Confirmed", false,
                 [new(Guid.NewGuid(), f.Order, Guid.NewGuid(), "Test", 100, "ServiceFinished", true, DateTime.UtcNow, null)]);
             var identity = DispatchProxy.Create<IIdentityPatientsModule, IdentityData>(); f.Identity = (IdentityData)identity;
-            var cs = TestDatabase.RequiredConnectionString(); f.Services = new ServiceCollection().AddSharedInfrastructure(cs).AddSchedulingInfrastructure(cs)
+            var cs = TestDatabase.RequiredConnectionString(); f.Services = new ServiceCollection().AddLogging().AddSharedInfrastructure(cs).AddSchedulingInfrastructure(cs)
                 .AddUnitOfWorkParticipant<SchedulingDbContext>().AddSingleton(clinical).AddSingleton(identity)
                 .AddOutboxEvent<Clinical.Contracts.ResultPublished>().BuildServiceProvider();
             f.Event = new(Guid.NewGuid(), f.Encounter, f.Order, Guid.NewGuid(), f.Clinical.Order.Items[0].Id, DateTime.UtcNow, null); f.Events.Add(f.Event.EventId);
@@ -180,6 +206,12 @@ public sealed class ReturnTicketActivationTests
         }
         public async Task Deliver(Clinical.Contracts.ResultPublished e)
         { await using var s = Services.CreateAsyncScope(); await s.ServiceProvider.GetRequiredService<IIntegrationEventHandler<Clinical.Contracts.ResultPublished>>().HandleAsync(e, Ct); }
+        public async Task SetIssuedAsync(DateTime issuedUtc)
+        {
+            await using var s = Services.CreateAsyncScope();
+            await s.ServiceProvider.GetRequiredService<SchedulingDbContext>().Set<QueueTicket>().Where(x => x.Id == Id)
+                .ExecuteUpdateAsync(u => u.SetProperty(x => x.IssuedAtUtc, issuedUtc), Ct);
+        }
         public async Task<int> RunJob()
         { await using var s = Services.CreateAsyncScope(); return await s.ServiceProvider.GetRequiredService<ReturnTicketActivationJob>().RunAsync(Ct); }
         public async Task<QueueTicket> Ticket()
@@ -203,8 +235,11 @@ public sealed class ReturnTicketActivationTests
     {
         public EncounterDto Encounter { get; set; } = null!; public ServiceOrderDto Order { get; set; } = null!;
         public bool Published { get; set; } = true; public bool Superseded { get; set; } public string Status { get; set; } = "InProgress";
+        public Guid? FailingEncounter { get; set; }
         protected override object? Invoke(MethodInfo? method, object?[]? args)
         {
+            if (method?.Name == nameof(IClinicalModule.GetEncounterByIdAsync) && FailingEncounter is { } failing && (Guid)args![0]! == failing)
+                throw new InvalidOperationException("Clinical lỗi giả lập");
             if (method?.Name == nameof(IClinicalModule.GetEncounterByIdAsync)) return Task.FromResult<EncounterDto?>(Encounter with { Status = Status });
             if (method?.Name != nameof(IClinicalModule.GetServiceOrdersByEncounterIdAsync)) throw new NotSupportedException(method?.Name);
             var item = Order.Items.Single(); var order = Order with { Items = [item with { Result = Published

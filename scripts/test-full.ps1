@@ -4,10 +4,12 @@
 #   pwsh scripts/test-full.ps1 -KeepStack giữ stack chạy để xem log khi có lỗi
 #   pwsh scripts/test-full.ps1 -Fresh     bỏ bản chụp, dựng lại từ đầu (migrate từ số 0, seed)
 #   pwsh scripts/test-full.ps1 -Reset     xóa hẳn stack, volume, bản chụp và file env tạm rồi thoát
+#   pwsh scripts/test-full.ps1 -WithDotnetTest  chạy thêm toàn bộ dotnet test trong container (mặc định bỏ, Jenkins đã chạy;
+#                                         bật khi có migration, nâng package/.NET, hoặc Jenkins không chạy được, QA-06)
 # Stack riêng tên sh-fulltest, không đọc .env.* và không đụng stack dev đang chạy.
 # Dùng lại: lượt dựng mới chụp DB ứng dụng (sau seed) và DB test (sau migrate); lượt sau khôi phục bản chụp,
 # chạy lại seed (chỉ thêm dòng thiếu, vd ngày trực mới). Dựng lại khi migration/seed/compose/init SQL đổi.
-param([switch]$KeepStack, [switch]$Fresh, [switch]$Reset)
+param([switch]$KeepStack, [switch]$Fresh, [switch]$Reset, [switch]$WithDotnetTest)
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -119,64 +121,80 @@ function Restore-Snapshot([string]$Database) {
     Invoke-Sql 'master' ("ALTER DATABASE [$Database] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; " +
         "RESTORE DATABASE [$Database] FROM DISK = N'$(Get-BackupPath $Database)' WITH REPLACE; ALTER DATABASE [$Database] SET MULTI_USER;") | Out-Null
 }
-function Wait-ApiHealthy {
+# Tự gọi route healthcheck của từng replica mỗi giây; healthcheck của Docker chạy mỗi 30 giây nên đợi nó chậm hơn nhiều.
+function Wait-ApiReady {
+    $bases = 1, 2 | ForEach-Object { 'http://' + ((docker @dc port --index $_ api 8080) -replace '0\.0\.0\.0', '127.0.0.1') }
+    $probe = '/api/scheduling/public/display?roomId=00000000-0000-0000-0000-000000000001'
     $deadline = (Get-Date).AddMinutes(4)
     do {
-        Start-Sleep -Seconds 5
-        $health = docker @dc ps api --format '{{.Health}}'
-    } until ((@($health | Where-Object { $_ -eq 'healthy' }).Count -eq 2) -or (Get-Date) -gt $deadline)
-    if (@($health | Where-Object { $_ -eq 'healthy' }).Count -ne 2) { throw "API chưa healthy sau 4 phút: $($health -join ', ')" }
+        $ready = @($bases | Where-Object {
+            try { (Invoke-WebRequest -Uri "$_$probe" -SkipHttpErrorCheck -TimeoutSec 5).StatusCode -eq 200 } catch { $false } })
+        if ($ready.Count -eq 2) { return $bases }
+        Start-Sleep -Seconds 1
+    } until ((Get-Date) -gt $deadline)
+    throw "API chưa sẵn sàng sau 4 phút: $($ready.Count)/2 replica trả 200"
+}
+# Đo thời gian từng bước: Step 'tên' kết thúc bước trước và bắt đầu bước mới; Step '' kết thúc bước cuối.
+$timings = [Collections.Generic.List[object]]::new(); $stepName = ''; $stepAt = Get-Date
+function Step([string]$Name) {
+    $now = Get-Date
+    if ($script:stepName) { $script:timings.Add([pscustomobject]@{ 'Bước' = $script:stepName; 'Giây' = [math]::Round(($now - $script:stepAt).TotalSeconds, 1) }) }
+    $script:stepName = $Name; $script:stepAt = $now
+    if ($Name) { Write-Host "== $Name" }
 }
 
 $exitCode = 1
 try {
-    Write-Host '== Build image api, worker, migrator'
+    Step 'Build image api, worker, migrator'
     Invoke-Docker @dc build api worker migrator
 
     if ($reuse) {
-        Write-Host '== Dùng lại stack: bật SQL, khôi phục bản chụp DB ứng dụng và DB test'
+        Step 'Dùng lại stack: bật SQL, khôi phục bản chụp DB ứng dụng và DB test'
         Invoke-Docker @dc up -d --wait sqlserver redis
         try { Restore-Snapshot $appDb; Restore-Snapshot $testDb }
         catch { Write-Host "Không khôi phục được bản chụp ($($_.Exception.Message)); dựng lại từ đầu."; $reuse = $false }
     }
     if (-not $reuse) {
-        Write-Host '== Dựng mới: xóa stack cũ của script này (kể cả volume), migrate từ số 0'
+        Step 'Dựng mới: xóa stack cũ của script này (kể cả volume), migrate từ số 0'
         Remove-Item $fingerprintFile -ErrorAction SilentlyContinue
         docker @dc down -v --remove-orphans 2>$null | Out-Null
     }
 
-    Write-Host '== Dựng SQL, Redis, migrate DB ứng dụng, chạy API x2 và worker'
+    Step 'Dựng SQL, Redis, migrate DB ứng dụng, chạy API x2 và worker'
     Invoke-Docker @dc up -d api worker
-    Wait-ApiHealthy
+    Step 'Chờ hai API trả lời'
+    $bases = Wait-ApiReady
 
     # Seed chỉ thêm dòng còn thiếu: lượt dùng lại chạy lại để có ngày trực mới tính từ hôm nay.
-    Write-Host '== Seed dữ liệu giả lập'
+    Step 'Seed dữ liệu giả lập'
     Invoke-Docker @dc run --rm --no-deps api seed
     if (-not $reuse) {
-        Write-Host "== Migrate DB test $testDb"
+        Step "Migrate DB test $testDb"
         Invoke-Docker @dc run --rm --no-deps -e "MIGRATION_CONNECTION=$env:ConnectionStrings__SmartHealthcareTest" migrator
-        Write-Host '== Chụp DB ứng dụng (sau seed) và DB test (sau migrate) cho lượt sau'
+        Step 'Chụp DB ứng dụng (sau seed) và DB test (sau migrate) cho lượt sau'
         foreach ($db in $appDb, $testDb) { Invoke-Sql 'master' "BACKUP DATABASE [$db] TO DISK = N'$(Get-BackupPath $db)' WITH INIT, FORMAT" | Out-Null }
         Set-Content $fingerprintFile $fingerprint -NoNewline
     }
 
-    # ---- (a) Toàn bộ test .NET trong container SDK, cùng mạng compose với SQL container.
-    Write-Host '== dotnet test SmartHealthcare.slnx (container SDK)'
-    $testLog = Join-Path ([IO.Path]::GetTempPath()) "$project-dotnet-test.log"
-    # Chép source vào container (bỏ bin/obj của Windows) để restore Linux không ghi đè obj trên máy.
-    docker run --rm --network "${project}_backend" -e ConnectionStrings__SmartHealthcareTest -e DOTNET_NOLOGO=1 `
-        -v "${root}/backend:/src:ro" -v smart-healthcare-nuget-cache:/root/.nuget/packages $sdkImage `
-        bash -c 'mkdir /w && tar -C /src --exclude=bin --exclude=obj -cf - . | tar -C /w -xf - && cd /w && dotnet test SmartHealthcare.slnx -c Release' 2>&1 |
-        Tee-Object -FilePath $testLog | Out-Host
-    $testExit = $LASTEXITCODE
-    $log = Get-Content $testLog -Raw
-    $skipped = ([regex]::Matches($log, 'skipped:\s*(\d+)') | ForEach-Object { [int]$_.Groups[1].Value } | Measure-Object -Sum).Sum
-    Add-Result 'dotnet test toàn bộ' ($testExit -eq 0) "exit $testExit, log $testLog"
-    Add-Result 'Không test nào bị bỏ qua' ($skipped -eq 0) "skipped $skipped"
+    # ---- (a) Toàn bộ test .NET trong container SDK: chỉ khi -WithDotnetTest (Jenkins stage Test đã chạy trước deploy).
+    if ($WithDotnetTest) {
+        Step 'dotnet test SmartHealthcare.slnx (container SDK)'
+        $testLog = Join-Path ([IO.Path]::GetTempPath()) "$project-dotnet-test.log"
+        # Chép source vào container (bỏ bin/obj của Windows) để restore Linux không ghi đè obj trên máy.
+        docker run --rm --network "${project}_backend" -e ConnectionStrings__SmartHealthcareTest -e DOTNET_NOLOGO=1 `
+            -v "${root}/backend:/src:ro" -v smart-healthcare-nuget-cache:/root/.nuget/packages $sdkImage `
+            bash -c 'mkdir /w && tar -C /src --exclude=bin --exclude=obj -cf - . | tar -C /w -xf - && cd /w && dotnet test SmartHealthcare.slnx -c Release' 2>&1 |
+            Tee-Object -FilePath $testLog | Out-Host
+        $testExit = $LASTEXITCODE
+        $log = Get-Content $testLog -Raw
+        $skipped = ([regex]::Matches($log, 'skipped:\s*(\d+)') | ForEach-Object { [int]$_.Groups[1].Value } | Measure-Object -Sum).Sum
+        Add-Result 'dotnet test toàn bộ' ($testExit -eq 0) "exit $testExit, log $testLog"
+        Add-Result 'Không test nào bị bỏ qua' ($skipped -eq 0) "skipped $skipped"
+    }
 
     # ---- (b) Kịch bản API qua hai replica (gọi thẳng cổng loopback của từng replica).
-    $bases = 1, 2 | ForEach-Object { 'http://' + ((docker @dc port --index $_ api 8080) -replace '0\.0\.0\.0', '127.0.0.1') }
-    Write-Host "== Kịch bản API: replica 1 $($bases[0]), replica 2 $($bases[1])"
+    Step 'Kịch bản API qua hai replica'
+    Write-Host "Replica 1 $($bases[0]), replica 2 $($bases[1])"
 
     # 1. Đăng nhập hai kênh; sai kênh trả 401.
     $staffOk = (Invoke-Api $bases[0] Post '/auth/staff/login' @{ userName = 'letan01'; password = $seedPassword }).Status
@@ -242,6 +260,7 @@ catch {
     $exitCode = 1
 }
 finally {
+    Step 'Dừng stack'
     # Dừng (không xóa) để trả RAM; volume, bản chụp và file env tạm giữ cho lượt sau.
     if ($KeepStack) { Write-Host "Giữ stack $project chạy; xem log: docker compose -p $project logs api worker; xong thì: docker compose -p $project stop" }
     else {
@@ -251,10 +270,13 @@ finally {
     }
     Remove-Item Env:SQLCMDPASSWORD, Env:ConnectionStrings__SmartHealthcareTest -ErrorAction SilentlyContinue
     $mutex.ReleaseMutex()
+    Step ''
 }
 
 Write-Host ''
 $results | Format-Table -AutoSize -Wrap | Out-Host
-Write-Host ("Chế độ: {0}; thời gian: {1:mm\:ss}" -f $(if ($reuse) { 'dùng lại bản chụp' } else { 'dựng mới' }), ((Get-Date) - $started))
+$timings | Format-Table -AutoSize | Out-Host
+Write-Host ("Chế độ: {0}{1}; thời gian: {2:mm\:ss}" -f $(if ($reuse) { 'dùng lại bản chụp' } else { 'dựng mới' }),
+    $(if ($WithDotnetTest) { ', có dotnet test' } else { ', không dotnet test (Jenkins chạy)' }), ((Get-Date) - $started))
 Write-Host $(if ($exitCode -eq 0) { 'GIAI ĐOẠN 2: PASS' } else { 'GIAI ĐOẠN 2: FAIL' })
 exit $exitCode
