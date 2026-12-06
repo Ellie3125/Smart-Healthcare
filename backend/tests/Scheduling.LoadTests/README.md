@@ -258,7 +258,7 @@ Các invariant trả số vi phạm: cả năm phải bằng 0; `fixtureActiveCl
 Không có Appointment trong phép đo hold-only; truy vấn duplicate Appointment vẫn chạy nhưng không kiểm chứng
 luồng thanh toán/xác nhận lịch. Không dùng số liệu này để kết luận các luồng đó pass.
 
-Thu thập health và limits trước khi dừng riêng stack; giữ named volume để điều tra:
+Thu thập health và limits trước khi dừng riêng stack. Nếu cần tạm giữ dữ liệu để điều tra:
 
 ```powershell
 docker @dc ps
@@ -267,9 +267,33 @@ docker stop --time 60 sh-w5-02-nginx
 docker @dc stop --timeout 60 api worker redis sqlserver
 ```
 
-Không `down -v`, prune hoặc xóa DB. Với volume cũ, giữ env cũ; để chạy lại sau stop, up SQL/Redis,
-up API/worker bằng đúng override rồi start Nginx. Không register lại pool cũ; nếu JWT hết hạn,
-login lại từng username trong pool và cập nhật token riêng tư trước khi gọi helper.
+Khi chạy lại sau stop, dùng volume và env cũ: up SQL/Redis, up API/worker bằng đúng override
+rồi start Nginx. Không register lại pool cũ; nếu JWT hết hạn, login lại từng username trong pool
+và cập nhật token riêng tư trước khi gọi helper.
+
+## Dọn sau khi đo
+
+Sau khi lưu metrics và kiểm xong bất biến, xóa stack tạm `sh-w5-02` cùng volume SQL của phép đo.
+Gỡ Nginx riêng trước để Compose dọn được network. Các lệnh dưới chỉ nhắm stack đã dựng ở trên;
+không dùng cho stack Dev khác, Staging hoặc Production. Giữ `$root/results` làm evidence;
+xóa env và fixture riêng tư chứa password/JWT sau khi dọn stack thành công.
+
+```powershell
+$ErrorActionPreference='Stop'
+$root=Join-Path $env:TEMP 'smart-healthcare-w5-02'
+$envFile=Join-Path $env:TEMP 'smart-healthcare-w5-02.env'
+
+docker rm -f sh-w5-02-nginx
+if($LASTEXITCODE){throw 'Nginx cleanup failed'}
+docker compose --env-file $envFile -p sh-w5-02 -f compose.yaml -f compose.dev.yaml down -v
+if($LASTEXITCODE){throw 'Stack cleanup failed; keep env for recovery'}
+
+foreach($file in @($envFile,"$root/private/context.json","$root/private/sessions.json","$root/private/case.json")){
+  if(Test-Path -LiteralPath $file){Remove-Item -LiteralPath $file -Force}
+}
+```
+
+Lần đo mới tạo lại volume, env và pool token theo hướng dẫn từ đầu.
 
 ## Đọc số liệu
 
