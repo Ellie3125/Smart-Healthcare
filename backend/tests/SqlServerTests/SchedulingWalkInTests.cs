@@ -127,6 +127,11 @@ public sealed partial class SchedulingHoldTests
             Assert.Equal(WalkInResult.IdempotencyConflict, (await RegisterWalkInAsync(services, request with { PatientId = Guid.NewGuid() })).Result);
             Assert.Equal(1, await CountAsync($"SELECT COUNT(*) FROM billing.PaymentIntent WHERE BookingAttemptId = '{result.BookingAttemptId}' AND Provider = 'Counter' AND Status = 'Succeeded'"));
             Assert.Equal(1, await CountAsync($"SELECT COUNT(*) FROM scheduling.Appointment WHERE Id = '{result.CheckIn.AppointmentId}' AND Status = 'CheckedIn'"));
+            // Phí khám đã thu gắn vào lượt khám ngay lúc check-in, dù Billing chưa nhận AppointmentConfirmed (Worker chạy sau).
+            Assert.Equal(1, await CountAsync($"SELECT COUNT(*) FROM billing.BillingItem WHERE ItemType = 'ConsultationFee' AND EncounterId = '{result.CheckIn.EncounterId}' AND AppointmentId = '{result.CheckIn.AppointmentId}'"));
+            await using (var billingScope = services.CreateAsyncScope())
+                Assert.Contains((await billingScope.ServiceProvider.GetRequiredService<Billing.Contracts.IBillingModule>()
+                    .GetEncounterCostSummaryAsync(result.CheckIn.EncounterId, Ct)).Charges, c => c.ChargeType == Billing.Contracts.ChargeType.ConsultationFee && c.PaidAmount == PaymentExamFee);
             Assert.Equal((0, 1), ((await ReadQuotaAsync(services, day)).HeldCount, (await ReadQuotaAsync(services, day)).AdmittedCount));
             // Worker nhận lại đúng event đã xử lý đồng bộ: không tạo DuplicatePayment refund.
             await using var scope = services.CreateAsyncScope();

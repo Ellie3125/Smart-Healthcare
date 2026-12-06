@@ -5,8 +5,10 @@ using IdentityPatients.Contracts;
 
 namespace Scheduling.Application.CheckIn;
 
+/// <param name="charges">Billing gắn phí khám đã thu vào lượt khám vừa mở. Api và Worker đăng ký qua AddBillingInfrastructure;
+/// null chỉ ở host test không có Billing.</param>
 public sealed class CheckInService(ICheckInStore store, IUnitOfWork uow, IIntegrationEventPublisher publisher,
-    IClinicalModule clinical, IIdentityPatientsModule identity)
+    IClinicalModule clinical, IIdentityPatientsModule identity, Billing.Contracts.IEncounterChargeLinker? charges = null)
 {
     public async Task<CheckInResult> CheckInAsync(CheckInAppointment command, CancellationToken ct)
     {
@@ -26,15 +28,21 @@ public sealed class CheckInService(ICheckInStore store, IUnitOfWork uow, IIntegr
                 var specialty = (await identity.GetSpecialtiesAsync(token)).SingleOrDefault(s => s.Id == doctor.SpecialtyId);
                 if (specialty is null || string.IsNullOrWhiteSpace(specialty.Name))
                     throw new SchedulingException(SchedulingErrorCode.InvalidAppointmentState, "Không tìm thấy tên chuyên khoa của bác sĩ.");
+                Guid encounterId;
                 try
                 {
-                    return (await clinical.StartEncounterAsync(new StartEncounterCommand(appointment.AppointmentId,
+                    encounterId = (await clinical.StartEncounterAsync(new StartEncounterCommand(appointment.AppointmentId,
                         appointment.PatientId, appointment.DoctorId, appointment.AssignedRoomId, specialty.Name, doctor.RankName), token)).Id;
                 }
                 catch (ClinicalException e) when (e.Code == ClinicalErrorCode.ActiveEncounterAlreadyExists)
                 {
                     throw new SchedulingException(SchedulingErrorCode.InvalidAppointmentState, "Bệnh nhân đang có lượt khám chưa kết thúc.");
                 }
+                // Phí khám thu lúc đặt lịch gắn vào lượt khám cùng unit of work (Phạm vi §5.5); lỗi thì rollback cả check-in.
+                if (charges is not null)
+                    await charges.LinkEncounterAsync(new(appointment.AppointmentId, encounterId, appointment.PatientId,
+                        appointment.BookingAttemptId == Guid.Empty ? null : appointment.BookingAttemptId), token);
+                return encounterId;
             }, t);
             if (outcome.Result is { AlreadyCheckedIn: false } result)
                 await publisher.PublishAsync(new TicketCheckedIn(Guid.CreateVersion7(), result.AppointmentId,
@@ -59,7 +67,7 @@ public sealed record TodayAppointment(Guid AppointmentId, string AppointmentNumb
     Guid AssignedRoomId, DateOnly ServiceDate, string Status, DateTime CheckInDeadlineUtc);
 
 public sealed record AppointmentForCheckIn(Guid AppointmentId, Guid PatientId, Guid DoctorId, Guid AssignedRoomId,
-    bool AlreadyCheckedIn);
+    bool AlreadyCheckedIn, Guid BookingAttemptId = default);
 
 public interface ICheckInStore
 {

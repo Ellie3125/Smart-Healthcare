@@ -63,9 +63,10 @@ Theo mẫu `Billing.Contracts.PaymentVerified`: `EventId`, `Version = 1` (`Curre
 |---|---|---|---|
 | `AppointmentConfirmed` | Xác nhận lịch từ giữ chỗ hợp lệ sau `PaymentVerified` (W2-06); đổi lịch tạo lịch mới (W2-07) | Appointment / AppointmentId | Notifications (SignalR web bệnh nhân) |
 | `AppointmentCancelled` | Hủy lịch có hiệu lực (W2-07; bệnh viện hủy W3-12) | Appointment / AppointmentId | Billing (hoàn phí), Notifications |
-| `TicketCheckedIn` | Check in lần đầu (W3-02) | QueueTicket / QueueTicketId | Không có handler trong MVP (Encounter đã mở đồng bộ, Q1); Worker đăng ký event để dispatcher đánh dấu xử lý |
+| `TicketCheckedIn` | Check in lần đầu (W3-02) | QueueTicket / QueueTicketId | Scheduling `AutoCallHandler` (v0.18): phòng đang chờ người thì tự gọi; Clinical không nhận (Encounter đã mở đồng bộ, Q1) |
 | `QueueCalled` | Vé chuyển Waiting → Called thành công (gọi người tiếp theo; gọi lặp trả vé đang gọi thì không phát; trả về hàng chờ rồi gọi lại phát EventId mới) (W4-02) | QueueTicket / QueueTicketId | Notifications: `QueueUpdated` tới người bấm và nhóm phòng, `DisplayBoardUpdated` tới màn hình chờ |
 | `ClsTicketCancelled` | Job cuối ngày hủy vé CLS chưa thực hiện của ngày đã qua (W3-13) | QueueTicket / QueueTicketId | Chưa có handler (Billing tự hủy phí CLS chưa trả bằng job riêng); Worker đăng ký để dispatcher đánh dấu xử lý |
+| `ReturnTicketActivated` | Vé quay lại Deferred → Waiting khi đủ kết quả bắt buộc (W3-06) | QueueTicket / QueueTicketId | Notifications: thông báo bệnh nhân, `JourneyUpdated` tới web bệnh nhân, `QueueUpdated` tới phòng; Scheduling `AutoCallHandler`: phòng đang chờ người thì tự gọi (v0.18). Worker chạy Notifications trước |
 
 Payload:
 
@@ -79,6 +80,7 @@ Payload:
   - Đổi lịch **không** phát sự kiện này: lịch cũ chuyển `Rescheduled`, phí chuyển sang lịch mới cùng mức phí. Q4 (đề xuất, chờ trưởng nhóm duyệt): MVP không có sự kiện riêng cho đổi lịch; Notifications nhận `AppointmentConfirmed` có `RescheduledFromAppointmentId`.
 - `QueueCalled(EventId, QueueTicketId, EncounterId, PatientId, RoomId, StationId, TicketNumber, SequenceNumber, TicketType, PerformedByUserId, OccurredAtUtc, OperationId?)`, Version 1. Ghi Outbox cùng transaction với allocation và audit; publisher lỗi thì rollback cả trạng thái Called.
 - `ClsTicketCancelled(EventId, QueueTicketId, EncounterId, PatientId, ServiceOrderItemId, Reason = EndOfServiceDay, OccurredAtUtc, OperationId?)`, Version 1. Mốc cuối ngày theo giờ Việt Nam tính từ giờ DB.
+- `ReturnTicketActivated(EventId, EncounterId, PatientId, ServiceOrderId, QueueTicketId, RoomId, DoctorId, TicketNumber, OccurredAtUtc, OperationId?)`, Version 1.
 - Job Worker (17/11/2026): `ClsDayEndJob` 00:05 giờ Việt Nam (chạy bù đúng sau downtime); `SessionCompletionJob` mỗi 5 phút kết thúc phiên đã bắt đầu khi mọi lịch hẹn ở trạng thái cuối, không đóng theo giờ. `ICoordinationExceptionReader.ListAsync(take 1..100)` liệt kê ngoại lệ điều phối (bác sĩ/phòng ban đầu ngừng hoạt động) cho trang giám sát.
 - `TicketCheckedIn(EventId, AppointmentId, PatientId, DoctorId, AssignedRoomId, ServiceDate, CheckedInAtUtc, QueueTicketId, OccurredAtUtc, OperationId?, EncounterId)`, Version 1. Encounter đã mở trong cùng transaction check-in (Q1); Clinical không nhận sự kiện này.
 
