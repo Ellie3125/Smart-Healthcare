@@ -25,8 +25,9 @@ public sealed class OutboxOptions
     /// <summary>Bản ghi Processing quá lâu (worker chết giữa chừng) được nhận lại và tính là một lần thử.</summary>
     public int LeaseSeconds { get; set; } = 300;
 
-    /// <summary>Khoảng nghỉ giữa hai lượt quét của vòng lặp phát Outbox trong Worker.</summary>
-    public int PollIntervalSeconds { get; set; } = 5;
+    /// <summary>Khoảng nghỉ giữa hai lượt quét của vòng lặp phát Outbox trong Worker. 1 giây (PERF-003): một lượt quét rỗng
+    /// khoảng 0,7 ms trên index lọc, đổi lại thông báo và xác nhận lịch online trễ tối đa khoảng 1 giây.</summary>
+    public int PollIntervalSeconds { get; set; } = 1;
 
     internal void Validate()
     {
