@@ -78,7 +78,10 @@ public sealed class MedicalServiceAdminEndpointTests
     private sealed class Catalog : IMedicalServiceCatalog
     {
         public bool ActiveOnly { get; private set; }
-        private static MedicalServiceView Service => new(Guid.NewGuid(), "TEST", "Test", "Laboratory", Guid.NewGuid(), true, true, []);
+        // Id cố định: GUID ngẫu nhiên có thể chứa "fee" và làm hỏng phép kiểm không lộ giá ở trên.
+        private static readonly Guid Id1 = Guid.Parse("00000000-0000-0000-0000-000000000001");
+        private static readonly Guid Id2 = Guid.Parse("00000000-0000-0000-0000-000000000002");
+        private static MedicalServiceView Service => new(Id1, "TEST", "Test", "Laboratory", Id2, true, true, []);
         private static ServiceStationView Station => new(Guid.NewGuid(), Guid.NewGuid(), "TEST", "Bàn", true);
         public Task<CatalogPage<MedicalServiceView>> GetServicesAsync(bool activeOnly, int p, int s, CancellationToken ct) { ActiveOnly = activeOnly; return Task.FromResult(new CatalogPage<MedicalServiceView>([Service], p, s)); }
         public Task<MedicalServiceView> CreateServiceAsync(CreateMedicalService r, Guid u, CancellationToken ct) => Task.FromResult(Service);
