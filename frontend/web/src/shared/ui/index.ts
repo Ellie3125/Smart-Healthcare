@@ -10,3 +10,4 @@ export * from './Drawer';
 export * from './Stepper';
 export * from './Toast';
 export * from './VersionConflictDialog';
+export * from './BrandLogo';

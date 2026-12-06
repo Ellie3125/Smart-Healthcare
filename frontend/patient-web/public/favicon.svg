@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="shc-bg" x1="12" y1="8" x2="116" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#049660" />
+      <stop offset="55%" stop-color="#006a41" />
+      <stop offset="100%" stop-color="#004d2f" />
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="30" fill="url(#shc-bg)" />
+  <circle cx="96" cy="30" r="6.5" fill="#8ef8bb" />
+  <rect x="50" y="24" width="28" height="80" rx="9" fill="#ffffff" />
+  <rect x="24" y="50" width="80" height="28" rx="9" fill="#ffffff" />
+  <path
+    d="M31 64H45.5L52.5 49L60.5 79L69 45.5L76 69L81.5 64H96"
+    stroke="#006a41"
+    stroke-width="5.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+</svg>

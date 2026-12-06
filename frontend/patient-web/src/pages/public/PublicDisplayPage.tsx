@@ -1,9 +1,8 @@
 import React, { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Tv } from 'lucide-react';
 import { bookingApi } from '../../api/bookingApi';
 import { createPatientRealtimeConnection } from '../../shared/lib/signalr';
-import { DateTimeText, ErrorState, Skeleton } from '../../shared/ui';
+import { BrandLogo, DateTimeText, ErrorState, Skeleton } from '../../shared/ui';
 import { extractPatientError } from '../../shared/lib/errors';
 
 /**
@@ -58,9 +57,7 @@ export const PublicDisplayPage: React.FC = () => {
     <main className="min-h-screen bg-[#0f1f18] p-6 text-white sm:p-10">
       <header className="mb-8 flex flex-wrap items-center justify-between gap-4 border-b border-white/15 pb-5">
         <div className="flex items-center gap-3">
-          <div className="rounded-2xl bg-[#006a41] p-3">
-            <Tv className="h-7 w-7 text-white" aria-hidden="true" />
-          </div>
+          <BrandLogo size="xl" surface="dark" />
           <div>
             <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{board.hospitalName}</h1>
             <p className="text-sm text-[#8ef8bb]">Bảng gọi số thứ tự công khai tại sảnh chờ</p>
