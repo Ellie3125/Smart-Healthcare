@@ -19,6 +19,7 @@ import { DoctorPage } from '../pages/doctor/DoctorPage';
 import { RoomResultUploadPage } from '../pages/room/RoomResultUploadPage';
 import { RoomResultsPage } from '../pages/room/RoomResultsPage';
 import { ROLE_MENUS } from '../layouts/menus';
+import { clinicalStaffApi } from '../api/clinicalStaffApi';
 
 // Không còn backend giả: các màn gọi API được kiểm bằng chạy thật với Backend + seed.
 function renderStaff(ui: React.ReactElement, initialEntries: string[] = ['/']) {
@@ -428,5 +429,38 @@ describe('Staff Web', () => {
     expect(
       (await screen.findAllByText('Chưa có bệnh nhân chờ. Hệ thống sẽ tự gọi người đầu tiên vào hàng trong 15 phút.')).length,
     ).toBeGreaterThan(0);
+  });
+
+  it('UI-004: callNextDoctorPatient does not fall back to another Called/InProgress ticket when queueTicketId is missing', async () => {
+    staffApiMock.override('POST', '/api/scheduling/staff/rooms/:roomId/call-next', () => ({
+      status: 200,
+      data: {
+        queueTicketId: 'qt-missing',
+        ticketNumber: 'PK01-099',
+        displayNumber: 'PK01-099',
+      },
+    }));
+    staffApiMock.override('GET', '/api/scheduling/staff/rooms/:roomId/queue', () => ({
+      status: 200,
+      data: {
+        items: [
+          {
+            queueTicketId: 'qt-other-room-or-patient',
+            ticketNumber: 'PK01-001',
+            displayNumber: 'PK01-001',
+            sequenceNumber: 1,
+            ticketType: 'InitialConsultation',
+            queueStatus: 'InProgress',
+            calledAtUtc: '2026-12-07T00:00:00Z',
+            encounterId: 'enc-other-patient',
+            serviceOrderItemId: null,
+            patientName: 'Bệnh nhân khác',
+          },
+        ],
+      },
+    }));
+
+    const result = await clinicalStaffApi.callNextDoctorPatient('Initial');
+    expect(result).toEqual({ encounterId: '', ticketNumber: 'PK01-099' });
   });
 });

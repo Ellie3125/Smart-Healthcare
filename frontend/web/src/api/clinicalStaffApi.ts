@@ -314,9 +314,7 @@ export const clinicalStaffApi = {
     const called = await callNext(roomId);
     if (!called) return null;
     const items = await roomQueue(roomId);
-    const ticket =
-      items.find((t) => t.queueTicketId === called.queueTicketId) ??
-      items.find((t) => t.queueStatus === 'Called' || t.queueStatus === 'InProgress');
+    const ticket = items.find((t) => t.queueTicketId === called.queueTicketId);
     return { encounterId: ticket?.encounterId ?? '', ticketNumber: shown(called) };
   },
   getDoctorWorkspace,

@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { Bell, CheckCheck } from 'lucide-react';
 import { assistantApi } from '../../api/assistantApi';
+import type { PatientNotificationItem } from '../../types/assistant';
 import {
   Button,
   Card,
@@ -15,14 +16,39 @@ import {
 } from '../../shared/ui';
 import { extractPatientError } from '../../shared/lib/errors';
 
+const PAGE_SIZE = 30;
+
+function mergePages(pages?: { items: PatientNotificationItem[] }[]): PatientNotificationItem[] {
+  if (!pages?.length) return [];
+  const seen = new Set<string>();
+  const merged: PatientNotificationItem[] = [];
+  for (const page of pages) {
+    for (const item of page.items) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      merged.push(item);
+    }
+  }
+  return merged;
+}
+
 export const NotificationsPage: React.FC = () => {
   const queryClient = useQueryClient();
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
 
-  const query = useQuery({
-    queryKey: ['patient', 'notifications'],
-    queryFn: () => assistantApi.listNotifications({ unreadOnly: false, page: 1, pageSize: 30 }),
+  const createListQuery = (unreadOnly: boolean) => ({
+    queryKey: ['patient', 'notifications', unreadOnly ? 'unread' : 'all'] as const,
+    initialPageParam: 1,
+    queryFn: ({ pageParam }: { pageParam: number }) =>
+      assistantApi.listNotifications({ unreadOnly, page: pageParam, pageSize: PAGE_SIZE }),
+    getNextPageParam: (lastPage: { hasMore: boolean }, allPages: { hasMore: boolean }[]) =>
+      lastPage.hasMore ? allPages.length + 1 : undefined,
   });
+
+  // Tải tách 2 tab để 'Chưa đọc' lấy đủ từ server khi thông báo chưa đọc nằm ngoài 30 mới nhất,
+  // đồng thời giữ số badge ổn định và không gọi thêm API khi chuyển tab.
+  const allQuery = useInfiniteQuery(createListQuery(false));
+  const unreadQuery = useInfiniteQuery(createListQuery(true));
 
   const markReadMutation = useMutation({
     mutationFn: (id: string) => assistantApi.markNotificationRead(id),
@@ -31,9 +57,17 @@ export const NotificationsPage: React.FC = () => {
     },
   });
 
-  const allItems = query.data?.items ?? [];
-  const unreadCount = query.data?.unreadCount ?? allItems.filter((n) => n.status === 'Sent').length;
-  const items = filter === 'unread' ? allItems.filter((n) => n.status === 'Sent') : allItems;
+  const allItems = mergePages(allQuery.data?.pages);
+  const unreadItems = mergePages(unreadQuery.data?.pages);
+  const latestAllPage = allQuery.data?.pages[allQuery.data.pages.length - 1];
+  const latestUnreadPage = unreadQuery.data?.pages[unreadQuery.data.pages.length - 1];
+  const unreadCount =
+    latestUnreadPage?.unreadCount ??
+    latestAllPage?.unreadCount ??
+    unreadItems.length;
+
+  const activeQuery = filter === 'unread' ? unreadQuery : allQuery;
+  const items = filter === 'unread' ? unreadItems : allItems;
 
   return (
     <div className="space-y-6">
@@ -56,10 +90,10 @@ export const NotificationsPage: React.FC = () => {
         ]}
       />
 
-      {query.isLoading ? (
+      {activeQuery.isLoading ? (
         <Card><Skeleton rows={4} /></Card>
-      ) : query.isError ? (
-        <ErrorState message={extractPatientError(query.error).message} onRetry={() => query.refetch()} />
+      ) : activeQuery.isError ? (
+        <ErrorState message={extractPatientError(activeQuery.error).message} onRetry={() => activeQuery.refetch()} />
       ) : items.length === 0 ? (
         <EmptyState title="Không có thông báo mới" />
       ) : (
@@ -108,6 +142,17 @@ export const NotificationsPage: React.FC = () => {
               </div>
             </Card>
           ))}
+          {activeQuery.hasNextPage ? (
+            <div className="flex justify-center pt-2">
+              <Button
+                variant="outline"
+                loading={activeQuery.isFetchingNextPage}
+                onClick={() => activeQuery.fetchNextPage()}
+              >
+                Xem thêm
+              </Button>
+            </div>
+          ) : null}
         </div>
       )}
     </div>
