@@ -37,6 +37,8 @@ const ERROR_CODE_VI: Record<string, string> = {
   ROOM_SESSION_CONFLICT: 'Phiên phòng/thiết bị này đã bị thay thế bởi lần đăng nhập khác.',
   ROOM_SESSION_REPLACED: 'Phiên phòng/thiết bị này đã bị thay thế bởi lần đăng nhập khác.',
   CHECKIN_DEADLINE_PASSED: 'Đã quá hạn check-in quy định. Vui lòng liên hệ xử lý ngoại lệ.',
+  ACTIVEENCOUNTEREXISTS: 'Bệnh nhân đang có lượt khám chưa kết thúc (còn phòng khám/cận lâm sàng chưa xong). Phải hoàn tất lượt đó trước khi tiếp nhận lịch khác.',
+  ACTIVE_ENCOUNTER_EXISTS: 'Bệnh nhân đang có lượt khám chưa kết thúc (còn phòng khám/cận lâm sàng chưa xong). Phải hoàn tất lượt đó trước khi tiếp nhận lịch khác.',
   CUTOFF_PASSED: 'Đã quá mốc thời gian cho phép thao tác.',
   RESCHEDULE_CUTOFF_PASSED: 'Chỉ được đổi lịch trước 05:00 sáng ngày khám.',
   RESCHEDULE_DIFFERENT_FEE: 'Chỉ hỗ trợ đổi sang bác sĩ/ngày khám có cùng mức phí.',

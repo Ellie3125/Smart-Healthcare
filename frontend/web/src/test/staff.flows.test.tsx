@@ -17,6 +17,7 @@ import { ReceptionCancelPage } from '../pages/reception/ReceptionCancelPage';
 import { ReceptionShiftReconcilePage } from '../pages/reception/ReceptionShiftReconcilePage';
 import { NursePage } from '../pages/nurse/NursePage';
 import { DoctorPage } from '../pages/doctor/DoctorPage';
+import { DoctorRecordsPage } from '../pages/doctor/DoctorRecordsPage';
 import { RoomResultUploadPage } from '../pages/room/RoomResultUploadPage';
 import { RoomResultsPage } from '../pages/room/RoomResultsPage';
 import { ROLE_MENUS } from '../layouts/menus';
@@ -574,5 +575,79 @@ describe('Staff Web', () => {
     expect(await screen.findByText(/Amlodipin 5mg \(Amlodipine\)/i)).toBeInTheDocument();
     expect(screen.getByText(/Hệ thống chỉ lập đơn, không bán hay cấp phát thuốc/i)).toBeInTheDocument();
     expect(screen.queryByText(/Backend chưa có API kê đơn/i)).not.toBeInTheDocument();
+  });
+
+  it('UI-007: ReceptionCheckInPage maps 409 ActiveEncounterExists and ReceptionPage/DoctorRecordsPage render Abandoned & Cancelled clearly', async () => {
+    // 1. ReceptionCheckInPage nhận 409 ActiveEncounterExists từ FIX-039
+    staffApiMock.override('POST', '/api/scheduling/staff/appointments/:id/check-in', () => ({
+      status: 409,
+      data: {
+        code: 'ActiveEncounterExists',
+        title: 'Không thể xử lý lịch hẹn.',
+        detail: 'Bệnh nhân còn lượt khám chưa kết thúc.',
+      },
+    }));
+    renderStaff(<ReceptionCheckInPage />);
+    expect(await screen.findByText(/SH-261111-014/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: /Xác nhận Check-in/i }));
+    expect(
+      await screen.findByText(
+        /Bệnh nhân đang có lượt khám chưa kết thúc \(còn phòng khám\/cận lâm sàng chưa xong\)\. Phải hoàn tất lượt đó trước khi tiếp nhận lịch khác\./i,
+      ),
+    ).toBeInTheDocument();
+
+    // 2. ReceptionPage hiển thị trạng thái Cancelled / Completed / Abandoned bằng tiếng Việt rõ ràng
+    staffApiMock.override('GET', '/api/scheduling/staff/appointments/today', () => ({
+      data: {
+        page: 1,
+        pageSize: 50,
+        hasMore: false,
+        items: [
+          {
+            appointmentId: 'apt-can-1',
+            appointmentNumber: 'SH-261208-101',
+            patientId: 'pat-101',
+            doctorId: 'doc-1',
+            assignedRoomId: 'room-001',
+            serviceDate: '2026-12-08',
+            status: 'Cancelled',
+            checkInDeadlineUtc: '2026-12-08T04:00:00Z',
+          },
+          {
+            appointmentId: 'apt-ab-1',
+            appointmentNumber: 'SH-261208-102',
+            patientId: 'pat-102',
+            doctorId: 'doc-1',
+            assignedRoomId: 'room-001',
+            serviceDate: '2026-12-08',
+            status: 'Abandoned',
+            checkInDeadlineUtc: '2026-12-08T04:00:00Z',
+          },
+        ],
+      },
+    }));
+    renderStaff(<ReceptionPage />, ['/reception']);
+    fireEvent.click(screen.getByRole('button', { name: /Tiếp đón khám bệnh/i }));
+    expect((await screen.findAllByText('Đã hủy')).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('Lượt khám đã kết thúc do bỏ dở')).toBeInTheDocument();
+    expect(screen.queryByText(/Vắng mặt \(Trễ\)/i)).not.toBeInTheDocument();
+
+    // 3. DoctorRecordsPage hiển thị Abandoned bằng tiếng Việt dễ hiểu
+    staffApiMock.override('GET', '/api/clinical/staff/doctor/records', () => ({
+      data: {
+        items: [
+          {
+            id: 'enc-old-aban',
+            patientName: 'Nguyễn Minh Tâm',
+            serviceDate: '2026-12-01',
+            diagnosis: 'Chưa kết luận',
+            status: 'Abandoned',
+          },
+        ],
+      },
+    }));
+    renderStaff(<DoctorRecordsPage />, ['/doctor/records']);
+    expect(await screen.findByText('Lượt khám đã kết thúc do bỏ dở')).toBeInTheDocument();
   });
 });

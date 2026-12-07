@@ -218,7 +218,7 @@ export interface NurseQueueItem {
   yearOfBirth: number;
   doctorName: string;
   specialtyName: string;
-  status: 'Waiting' | 'Called' | 'InProgress' | 'Completed';
+  status: 'Waiting' | 'Called' | 'InProgress' | 'Completed' | 'Cancelled' | 'Abandoned';
   version: number;
 }
 
@@ -313,7 +313,7 @@ export interface ClsRoomQueueItem {
   serviceCode: string;
   serviceName: string;
   serviceDate: string;
-  queueStatus: 'Waiting' | 'Called' | 'Deferred' | 'InProgress' | 'Completed';
+  queueStatus: 'Waiting' | 'Called' | 'Deferred' | 'InProgress' | 'Completed' | 'Cancelled';
   resultStatus: 'NotStarted' | 'Draft' | 'Published';
   readingDoctorName: string;
   version: number;

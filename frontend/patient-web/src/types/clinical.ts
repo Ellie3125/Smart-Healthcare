@@ -2,7 +2,7 @@ export interface JourneyStep {
   id: string;
   title: string;
   location: string;
-  status: 'Completed' | 'InProgress' | 'Waiting' | 'Called' | 'Deferred';
+  status: 'Completed' | 'InProgress' | 'Waiting' | 'Called' | 'Deferred' | 'Cancelled';
   queueNumber?: string;
   displayNumber?: string | null;
   resultStatus?: string | null;
@@ -81,7 +81,7 @@ export interface PatientEncounterSummary {
   serviceDate: string;
   doctorName: string;
   specialtyName: string;
-  status: 'InProgress' | 'AwaitingCls' | 'ClsCompleted' | 'Published' | 'Amended';
+  status: 'InProgress' | 'AwaitingCls' | 'ClsCompleted' | 'Published' | 'Amended' | 'Abandoned';
   isPublished: boolean;
   primaryDiagnosis?: string;
   hasClsResults: boolean;
@@ -95,7 +95,7 @@ export interface PatientEncounterDetail {
   patientName: string;
   doctorName: string;
   specialtyName: string;
-  status: 'InProgress' | 'AwaitingCls' | 'ClsCompleted' | 'Published' | 'Amended';
+  status: 'InProgress' | 'AwaitingCls' | 'ClsCompleted' | 'Published' | 'Amended' | 'Abandoned';
   isPublished: boolean;
   version: number;
   publishedAt?: string;
