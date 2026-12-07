@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, expect, it, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { patientApiMock } from './patientTestFixtures';
@@ -19,6 +19,8 @@ import { PublicDisplayPage } from '../pages/public/PublicDisplayPage';
 import { BookingDoctorsPage } from '../pages/booking/BookingDoctorsPage';
 import { NotificationsPage } from '../pages/assistant/NotificationsPage';
 import { TodayJourneyPage } from '../pages/journey/TodayJourneyPage';
+import { MyAppointmentsPage } from '../pages/appointments/MyAppointmentsPage';
+import { AppointmentTicketPage } from '../pages/appointments/AppointmentTicketPage';
 
 // Không còn backend giả: luồng gọi API được kiểm bằng chạy thật với Backend (VNPAY sandbox + seed).
 function renderWithProviders(ui: React.ReactElement, initialEntries: string[], pathPattern: string) {
@@ -619,5 +621,203 @@ describe('Patient Web', () => {
     expect(await screen.findByText('Đã thực hiện, đang chờ trả kết quả.')).toBeInTheDocument();
     expect(screen.getByText('Chờ kết quả cận lâm sàng')).toBeInTheDocument();
     expect(screen.getAllByText(/Khi đủ kết quả/i)).toHaveLength(1);
+  });
+
+  it('UI-007: TodayJourneyPage handles FIX-040 real responses and FIX-041 empty steps / past Cancelled ticket cleanly', async () => {
+    // 1. FIX-040: 404 SelfProfileNotFound -> fallback ngay cả khi /profiles lỗi hoặc không có Self
+    patientApiMock.override('GET', '/api/clinical/patient/today-journey', () => ({
+      status: 404,
+      data: {
+        code: 'SelfProfileNotFound',
+        detail: 'Tài khoản chưa có hồ sơ chính chủ. Vui lòng tạo hồ sơ hoặc liên hệ quầy tiếp nhận.',
+      },
+    }));
+    patientApiMock.override('GET', '/api/patient/profiles', () => ({ data: [] }));
+    renderWithProviders(<TodayJourneyPage />, ['/today-journey'], '/today-journey');
+    expect(await screen.findByText(/Chưa có hồ sơ chính chủ hợp lệ/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Tạo hồ sơ chính chủ/i })).toHaveAttribute('href', '/profiles/new');
+
+    // 2. FIX-040: 404 SelfProfileRejected
+    patientApiMock.override('GET', '/api/clinical/patient/today-journey', () => ({
+      status: 404,
+      data: {
+        code: 'SelfProfileRejected',
+        detail: 'Hồ sơ chính chủ đã bị từ chối xác minh. Vui lòng liên hệ quầy tiếp nhận.',
+      },
+    }));
+    patientApiMock.override('GET', '/api/patient/profiles', () => ({
+      data: [
+        {
+          patientId: 'prof-self',
+          fullName: 'Nguyễn Minh Tâm',
+          dateOfBirth: '1992-04-18',
+          gender: 'Male',
+          phoneNumber: '0901234567',
+          address: 'Hà Nội',
+          relationship: 'Self',
+          verificationStatus: 'Rejected',
+          isActive: true,
+        },
+      ],
+    }));
+    renderWithProviders(<TodayJourneyPage />, ['/today-journey'], '/today-journey');
+    expect(await screen.findByText(/Hồ sơ chính chủ đã bị từ chối xác minh/i)).toBeInTheDocument();
+
+    // 3. FIX-041: 200 với steps rỗng sau khi job cuối ngày đóng lượt cũ -> không hiện như lỗi
+    patientApiMock.override('GET', '/api/clinical/patient/today-journey', () => ({
+      data: {
+        patientProfileId: 'prof-self',
+        patientName: 'Nguyễn Minh Tâm',
+        serviceDate: '2026-12-08',
+        unpaidClsCount: 0,
+        steps: [],
+      },
+    }));
+    renderWithProviders(<TodayJourneyPage />, ['/today-journey'], '/today-journey');
+    expect(await screen.findByText(/Hôm nay bạn chưa có chặng khám nào đang mở/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Đã có sự cố xảy ra/i)).not.toBeInTheDocument();
+
+    // 4. FIX-041: step Cancelled từ ngày khám cũ -> hiện "Vé đã hủy do quá ngày khám"
+    patientApiMock.override('GET', '/api/clinical/patient/today-journey', () => ({
+      data: {
+        patientProfileId: 'prof-self',
+        patientName: 'Nguyễn Minh Tâm',
+        serviceDate: '2026-12-01',
+        unpaidClsCount: 0,
+        steps: [
+          {
+            id: 'st-old',
+            title: 'Khám ban đầu',
+            location: 'Phòng khám PK01',
+            status: 'Cancelled',
+            displayNumber: 'PK01-004',
+          },
+        ],
+      },
+    }));
+    renderWithProviders(<TodayJourneyPage />, ['/today-journey'], '/today-journey');
+    expect(await screen.findByText('Vé đã hủy do quá ngày khám')).toBeInTheDocument();
+  });
+
+  it('UI-007: EncounterHistoryPage and EncounterDetailPage render Abandoned encounter cleanly', async () => {
+    patientApiMock.override('GET', '/api/documents/patient/encounters', () => ({
+      data: {
+        items: [
+          {
+            id: 'enc-abandoned-1',
+            encounterCode: 'PK-ABAN01',
+            serviceDate: '2026-12-01T02:00:00Z',
+            patientProfileId: 'prof-self',
+            patientName: 'Nguyễn Minh Tâm',
+            doctorName: 'GS. BS Nguyễn Văn Giáo Sư',
+            specialtyName: 'Tiêu hóa',
+            status: 'Abandoned',
+            isPublished: false,
+            primaryDiagnosis: null,
+            hasClsResults: false,
+            hasPrescription: false,
+          },
+        ],
+        hasMore: false,
+      },
+    }));
+
+    renderWithProviders(<EncounterHistoryPage />, ['/records'], '/records');
+    expect(await screen.findByText('Lượt khám đã kết thúc do bỏ dở')).toBeInTheDocument();
+    expect(screen.getByText('Lượt khám đã kết thúc do bỏ dở cuối ngày')).toBeInTheDocument();
+    expect(screen.queryByText(/Đang chờ bác sĩ kết luận/i)).not.toBeInTheDocument();
+
+    patientApiMock.override('GET', '/api/documents/patient/encounters/:id', () => ({
+      data: {
+        id: 'enc-abandoned-1',
+        encounterCode: 'PK-ABAN01',
+        serviceDate: '2026-12-01T02:00:00Z',
+        patientName: 'Nguyễn Minh Tâm',
+        doctorName: 'GS. BS Nguyễn Văn Giáo Sư',
+        specialtyName: 'Tiêu hóa',
+        status: 'Abandoned',
+        isPublished: false,
+        version: 1,
+        hasPrescription: false,
+        clsResults: [],
+      },
+    }));
+
+    renderWithProviders(<EncounterDetailPage />, ['/records/enc-abandoned-1'], '/records/:encounterId');
+    expect(
+      await screen.findByText(/Lượt khám này đã được hệ thống tự động đóng vào cuối ngày khám/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Hồ sơ đang trong quá trình khám và hoàn thiện/i)).not.toBeInTheDocument();
+  });
+
+  it('UI-007: MyAppointmentsPage and AppointmentTicketPage keep general Cancelled wording for past dates and explain past CheckedIn', async () => {
+    patientApiMock.override('GET', '/api/scheduling/patient/appointments', () => ({
+      data: {
+        page: 1,
+        pageSize: 20,
+        hasMore: false,
+        items: [
+          {
+            appointmentId: 'apt-old-cancel',
+            appointmentNumber: 'SH-261201-001',
+            status: 'Cancelled',
+            patientId: 'prof-self',
+            doctorId: 'doc-1',
+            doctorName: 'BS.CKI Trần Quốc Khánh',
+            serviceDate: '2026-12-01',
+            assignedRoomId: 'room-1',
+            appliedConsultationFee: 150000,
+            currency: 'VND',
+            confirmedAtUtc: '2026-12-01T01:00:00Z',
+            checkInDeadlineUtc: null,
+            cancelledAtUtc: '2026-12-01T03:00:00Z',
+          },
+          {
+            appointmentId: 'apt-old-checkin',
+            appointmentNumber: 'SH-261201-002',
+            status: 'CheckedIn',
+            patientId: 'prof-self',
+            doctorId: 'doc-1',
+            doctorName: 'BS.CKI Trần Quốc Khánh',
+            serviceDate: '2026-12-01',
+            assignedRoomId: 'room-1',
+            appliedConsultationFee: 150000,
+            currency: 'VND',
+            confirmedAtUtc: '2026-12-01T01:00:00Z',
+            checkInDeadlineUtc: null,
+            cancelledAtUtc: null,
+          },
+        ],
+      },
+    }));
+
+    renderWithProviders(<MyAppointmentsPage />, ['/appointments'], '/appointments');
+    expect(await screen.findByText('SH-261201-001')).toBeInTheDocument();
+    expect(screen.queryByText('Vé đã hủy do quá ngày khám')).not.toBeInTheDocument();
+    expect(screen.getByText(/Lượt khám ngày trước đã qua giờ phục vụ/i)).toBeInTheDocument();
+
+    cleanup();
+    patientApiMock.override('GET', '/api/scheduling/patient/appointments/:id', () => ({
+      data: {
+        appointmentId: 'apt-old-cancel',
+        appointmentNumber: 'SH-261201-001',
+        status: 'Cancelled',
+        patientId: 'prof-self',
+        doctorId: 'doc-1',
+        doctorName: 'BS.CKI Trần Quốc Khánh',
+        serviceDate: '2026-12-01',
+        assignedRoomId: 'room-1',
+        appliedConsultationFee: 150000,
+        currency: 'VND',
+        confirmedAtUtc: '2026-12-01T01:00:00Z',
+        checkInDeadlineUtc: null,
+        cancelledAtUtc: '2026-12-01T03:00:00Z',
+      },
+    }));
+
+    renderWithProviders(<AppointmentTicketPage />, ['/appointments/apt-old-cancel/ticket'], '/appointments/:id/ticket');
+    expect(await screen.findByText('Vé khám đã được hủy')).toBeInTheDocument();
+    expect(screen.queryByText('Vé đã hủy do quá ngày khám')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Chưa cấp số thứ tự/i)).not.toBeInTheDocument();
   });
 });

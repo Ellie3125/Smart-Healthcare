@@ -16,6 +16,7 @@ import {
   Tabs,
 } from '../../shared/ui';
 import { extractPatientError } from '../../shared/lib/errors';
+import { getVNDateISO } from '../../shared/lib/datetime';
 import { usePatientHubEvent } from '../../shared/lib/signalr';
 
 export const MyAppointmentsPage: React.FC = () => {
@@ -40,6 +41,7 @@ export const MyAppointmentsPage: React.FC = () => {
   });
 
   const items = query.data?.items ?? [];
+  const todayIso = getVNDateISO();
 
   const confirmedCount = items.filter((a) => a.status === 'Confirmed' || a.status === 'PendingPayment').length;
   const checkedInCount = items.filter((a) => a.status === 'CheckedIn').length;
@@ -142,7 +144,10 @@ export const MyAppointmentsPage: React.FC = () => {
         />
       ) : (
         <div className="space-y-4">
-          {items.map((apt) => (
+          {items.map((apt) => {
+            const isPastDate = Boolean(apt.serviceDate && apt.serviceDate.slice(0, 10) < todayIso);
+            const isPastCheckedIn = apt.status === 'CheckedIn' && isPastDate;
+            return (
             <Card key={apt.id} className="hover:border-primary/40 transition-colors overflow-hidden">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="flex flex-col sm:flex-row items-start gap-4">
@@ -165,6 +170,11 @@ export const MyAppointmentsPage: React.FC = () => {
                         </span>
                       ) : null}
                     </div>
+                    {isPastCheckedIn ? (
+                      <p className="text-xs text-on-surface-variant">
+                        Lượt khám ngày trước đã qua giờ phục vụ; nếu bỏ dở giữa chừng, hệ thống đã đóng cuối ngày.
+                      </p>
+                    ) : null}
                     <h3 className="text-lg font-semibold text-on-surface">{apt.doctorName}</h3>
                     {(apt.patientName || apt.specialtyName) ? (
                       <p className="text-sm text-on-surface-variant">
@@ -207,7 +217,8 @@ export const MyAppointmentsPage: React.FC = () => {
                 </div>
               </div>
             </Card>
-          ))}
+            );
+          })}
           <PaginationBar page={page} hasMore={Boolean(query.data?.hasMore)} onPageChange={setPage} />
         </div>
       )}

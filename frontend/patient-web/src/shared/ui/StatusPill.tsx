@@ -29,6 +29,7 @@ const STATUS_MAP: Record<string, { label: string; tone: StatusTone; icon?: strin
   ClsCompleted: { label: 'Đã có kết quả CLS', tone: 'info', icon: 'cls' },
   Published: { label: 'Đã phát hành', tone: 'success', icon: 'check' },
   Amended: { label: 'Đã bổ sung', tone: 'info', icon: 'edit' },
+  Abandoned: { label: 'Lượt khám đã kết thúc do bỏ dở', tone: 'neutral', icon: 'ban' },
   Pending: { label: 'Chờ xác minh', tone: 'warning', icon: 'clock' },
   Verified: { label: 'Đã xác minh', tone: 'success', icon: 'check' },
   Rejected: { label: 'Từ chối', tone: 'danger', icon: 'ban' },

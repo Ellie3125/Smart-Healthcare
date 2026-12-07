@@ -639,7 +639,7 @@ export const ReceptionPage: React.FC = () => {
                 Chờ tiếp nhận
               </span>
               <div className="font-data-tabular text-3xl font-extrabold text-[#b3261e] mt-2">
-                {todayAppointments.filter((a) => a.status !== "CheckedIn").length}
+                {todayAppointments.filter((a) => a.status === "Scheduled" || a.status === "Confirmed").length}
               </div>
               <span className="text-xs text-on-surface-variant mt-2 block">
                 Chưa đến hoặc chờ đối chiếu giấy tờ
@@ -737,11 +737,37 @@ export const ReceptionPage: React.FC = () => {
                     </tr>
                   ) : (
                     todayAppointments.map((apt) => {
+                      const isScheduled = apt.status === "Scheduled" || apt.status === "Confirmed";
                       const isPastDeadline =
-                        apt.checkInDeadlineUtc &&
+                        isScheduled &&
+                        Boolean(apt.checkInDeadlineUtc) &&
                         new Date(apt.checkInDeadlineUtc) < new Date();
                       const isCheckedIn = apt.status === "CheckedIn";
+                      const isCancelled = apt.status === "Cancelled";
+                      const isCompleted = apt.status === "Completed";
+                      const isAbsent = apt.status === "Absent" || apt.status === "NoShow";
+                      const isAbandoned = apt.status === "Abandoned";
                       const isVerified = Boolean(verifiedApts[apt.appointmentId]);
+
+                      const statusLabel = isCheckedIn
+                        ? "Đã check-in"
+                        : isCancelled
+                          ? "Đã hủy"
+                          : isCompleted
+                            ? "Hoàn tất"
+                            : isAbandoned
+                              ? "Lượt khám đã kết thúc do bỏ dở"
+                              : isAbsent
+                                ? "Vắng mặt"
+                                : isPastDeadline
+                                  ? "Vắng mặt (Trễ)"
+                                  : "Chờ tiếp nhận";
+
+                      const statusClass = isCheckedIn || isCompleted
+                        ? "bg-[#D1FAE5] text-[#065F46]"
+                        : isPastDeadline || isAbsent
+                          ? "bg-[#FEE2E2] text-[#991B1B]"
+                          : "bg-surface-container-high text-on-surface";
 
                       return (
                         <tr key={apt.appointmentId} className="hover:bg-surface-container-low/50">
@@ -766,19 +792,13 @@ export const ReceptionPage: React.FC = () => {
                           </td>
                           <td className="py-3 px-4">
                             <span
-                              className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
-                                isCheckedIn
-                                  ? "bg-[#D1FAE5] text-[#065F46]"
-                                  : isPastDeadline
-                                  ? "bg-[#FEE2E2] text-[#991B1B]"
-                                  : "bg-surface-container-high text-on-surface"
-                              }`}
+                              className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${statusClass}`}
                             >
-                              {isCheckedIn ? "Đã check-in" : isPastDeadline ? "Vắng mặt (Trễ)" : apt.status}
+                              {statusLabel}
                             </span>
                           </td>
                           <td className="py-3 px-4">
-                            {!isCheckedIn && !isPastDeadline ? (
+                            {isScheduled && !isPastDeadline ? (
                               <label className="inline-flex items-center gap-1.5 cursor-pointer">
                                 <input
                                   type="checkbox"
@@ -802,7 +822,19 @@ export const ReceptionPage: React.FC = () => {
                               <span className="text-xs font-semibold text-[#006a41]">
                                 Đã tiếp nhận
                               </span>
-                            ) : isPastDeadline ? (
+                            ) : isCancelled ? (
+                              <span className="text-xs font-medium text-on-surface-variant">
+                                Đã hủy
+                              </span>
+                            ) : isCompleted ? (
+                              <span className="text-xs font-medium text-[#006a41]">
+                                Đã hoàn tất
+                              </span>
+                            ) : isAbandoned ? (
+                              <span className="text-xs font-medium text-on-surface-variant">
+                                Kết thúc do bỏ dở
+                              </span>
+                            ) : isPastDeadline || isAbsent ? (
                               <span className="text-xs font-medium text-[#b3261e]">
                                 Quá hạn tiếp nhận
                               </span>
