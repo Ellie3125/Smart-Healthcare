@@ -11,7 +11,6 @@ import {
   ErrorState,
   FormField,
   Input,
-  Skeleton,
   StatusPill,
   Tabs,
   Textarea,
@@ -298,7 +297,25 @@ export const DoctorPage: React.FC = () => {
   };
 
   const isPublished = draft?.status === 'Published' || draft?.status === 'Amended';
-  const hasPrescriptions = (draft?.prescriptionItems.length ?? 0) > 0;
+  const hasWorkspace = Boolean(activeEncounterId && draft && !wsQuery.isError);
+  const activeDraft = hasWorkspace ? draft! : null;
+  const formDisabled = !activeDraft || isPublished;
+  const hasPrescriptions = (activeDraft?.prescriptionItems.length ?? 0) > 0;
+  const isMissingEncounterWarning = Boolean(
+    !activeEncounterId && !queuesQuery.isLoading && !queuesQuery.data?.activeEncounterId && activeTicket,
+  );
+  const encounterCardTitle = activeTicket
+    ? `Ca đang xử lý: ${activeTicket.ticketNumber} — ${activeTicket.patientName || 'Bệnh nhân'}`
+    : activeDraft
+      ? `Lượt khám ${activeDraft.encounterCode}`
+      : 'Chưa có bệnh nhân';
+  const encounterCardSubtitle = activeDraft
+    ? `${activeDraft.encounterCode} • ${activeDraft.vitalsSummary || 'Chưa có sinh hiệu'}${draftSavedHint ? ` • ${draftSavedHint}` : ''}`
+    : queuesQuery.isLoading || (Boolean(activeEncounterId) && wsQuery.isLoading)
+      ? 'Đang tải dữ liệu ca khám...'
+      : activeTicket
+        ? `Vé ${activeTicket.ticketNumber}`
+        : 'Chưa có lượt khám đang mở • Bấm Gọi bệnh nhân tiếp theo ở cột trái';
 
   useEffect(() => {
     if (tab === 'rx' && !hasPrescriptions) {
@@ -314,7 +331,7 @@ export const DoctorPage: React.FC = () => {
         </h1>
       </div>
 
-      {/* Bố cục: cột trái một nút gọi duy nhất (server chọn vé), cột phải là ca đang xử lý */}
+      {/* Bố cục hai cột cố định: trái là điều phối phòng khám, phải là khung ca khám & các tab luôn hiển thị */}
       <div className="grid gap-5 lg:grid-cols-12 items-start">
         {/* Một nút "Gọi bệnh nhân tiếp theo" duy nhất, không khóa khi hàng trống để kích hoạt tự gọi 15 phút */}
         <div className="space-y-3 lg:col-span-3">
@@ -347,95 +364,91 @@ export const DoctorPage: React.FC = () => {
         </div>
 
         <div className="lg:col-span-9">
-          {!activeEncounterId && (queuesQuery.isLoading || queuesQuery.data?.activeEncounterId) ? (
-            <Card><Skeleton rows={5} /></Card>
-          ) : !activeEncounterId && activeTicket ? (
-            <Card
-              title={`Ca đang xử lý: ${activeTicket.ticketNumber} — ${activeTicket.patientName || 'Bệnh nhân'}`}
-              actions={
-                <div className="flex flex-wrap items-center gap-2">
-                  {activeTicket.status === 'Called' ? (
-                    <Button size="sm" variant="secondary" loading={ticketMutation.isPending} onClick={() => ticketMutation.mutate('start')}>
-                      Bắt đầu khám
-                    </Button>
-                  ) : null}
-                  {activeTicket.status === 'InProgress' ? (
-                    <Button size="sm" variant="outline" loading={ticketMutation.isPending} onClick={() => ticketMutation.mutate('finish')}>
-                      Xong lượt tại phòng
-                    </Button>
-                  ) : null}
-                </div>
-              }
-            >
-              <Banner tone="warning">
-                Đã gọi vé {activeTicket.ticketNumber} nhưng hàng đợi phòng chưa trả mã lượt khám (encounterId). Vui lòng tải lại hoặc kiểm tra API hàng đợi.
-              </Banner>
-            </Card>
-          ) : !activeEncounterId ? (
-            <Card title="Ca đang xử lý">
-              <p className="text-sm text-on-surface-variant">
-                Chưa có bệnh nhân đang khám tại phòng. Bấm <strong>Gọi bệnh nhân tiếp theo</strong> để mời người tiếp theo hoặc bật chế độ chờ tự gọi.
-              </p>
-            </Card>
-          ) : wsQuery.isLoading || !draft ? (
-            <Card><Skeleton rows={5} /></Card>
-          ) : wsQuery.isError ? (
-            <ErrorState message={extractFriendlyError(wsQuery.error).message} onRetry={() => wsQuery.refetch()} />
-          ) : (
-            <Card
-              title={activeTicket ? `Ca đang xử lý: ${activeTicket.ticketNumber} — ${activeTicket.patientName}` : `Lượt khám ${draft.encounterCode}`}
-              subtitle={`${draft.encounterCode} • ${draft.vitalsSummary || 'Chưa có sinh hiệu'}${draftSavedHint ? ` • ${draftSavedHint}` : ''}`}
-              actions={
-                <div className="flex flex-wrap items-center gap-2 max-w-full">
-                  <StatusPill status={draft.status} />
-                  {activeTicket?.status === 'Called' ? (
-                    <Button size="sm" variant="secondary" loading={ticketMutation.isPending} onClick={() => ticketMutation.mutate('start')}>
-                      Bắt đầu khám
-                    </Button>
-                  ) : null}
-                  {activeTicket?.status === 'InProgress' ? (
-                    <Button size="sm" variant="outline" loading={ticketMutation.isPending} onClick={() => ticketMutation.mutate('finish')}>
-                      Xong lượt tại phòng
-                    </Button>
-                  ) : null}
+          <Card
+            className="min-h-[540px]"
+            title={encounterCardTitle}
+            subtitle={encounterCardSubtitle}
+            actions={
+              <div className="flex flex-wrap items-center gap-2 max-w-full">
+                {activeDraft ? <StatusPill status={activeDraft.status} /> : null}
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={!activeTicket || activeTicket.status !== 'Called' || ticketMutation.isPending}
+                  loading={ticketMutation.isPending && activeTicket?.status === 'Called'}
+                  onClick={() => ticketMutation.mutate('start')}
+                >
+                  Bắt đầu khám
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!activeTicket || activeTicket.status !== 'InProgress' || ticketMutation.isPending}
+                  loading={ticketMutation.isPending && activeTicket?.status === 'InProgress'}
+                  onClick={() => ticketMutation.mutate('finish')}
+                >
+                  Xong lượt tại phòng
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  leftIcon={<Save className="h-3.5 w-3.5" />}
+                  loading={saveDraftMutation.isPending}
+                  disabled={formDisabled}
+                  onClick={() => activeDraft && saveDraftMutation.mutate(activeDraft)}
+                >
+                  Lưu nháp
+                </Button>
+                {!isPublished ? (
                   <Button
                     size="sm"
-                    variant="outline"
-                    leftIcon={<Save className="h-3.5 w-3.5" />}
-                    loading={saveDraftMutation.isPending}
-                    disabled={isPublished}
-                    onClick={() => saveDraftMutation.mutate(draft)}
+                    variant="primary"
+                    leftIcon={<Send className="h-3.5 w-3.5" />}
+                    disabled={formDisabled}
+                    onClick={() => setPublishConfirmOpen(true)}
                   >
-                    Lưu nháp
+                    Phát hành hồ sơ
                   </Button>
-                  {!isPublished ? (
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      leftIcon={<Send className="h-3.5 w-3.5" />}
-                      onClick={() => setPublishConfirmOpen(true)}
-                    >
-                      Phát hành hồ sơ
-                    </Button>
-                  ) : (
-                    <Button size="sm" variant="warning" onClick={() => setAmendModalOpen(true)}>
-                      Bổ sung sau phát hành
-                    </Button>
-                  )}
-                </div>
-              }
+                ) : (
+                  <Button size="sm" variant="warning" disabled={!activeDraft} onClick={() => setAmendModalOpen(true)}>
+                    Bổ sung sau phát hành
+                  </Button>
+                )}
+              </div>
+            }
+          >
+            {isMissingEncounterWarning ? (
+              <div className="mb-4">
+                <Banner tone="warning">
+                  Đã gọi vé {activeTicket!.ticketNumber} nhưng hàng đợi phòng chưa trả mã lượt khám (encounterId). Vui lòng tải lại hoặc kiểm tra API hàng đợi.
+                </Banner>
+              </div>
+            ) : null}
+
+            {activeEncounterId && wsQuery.isError ? (
+              <div className="mb-4">
+                <ErrorState message={extractFriendlyError(wsQuery.error).message} onRetry={() => wsQuery.refetch()} />
+              </div>
+            ) : null}
+
+            <div
+              aria-disabled={!activeDraft}
+              className={!activeDraft ? 'pointer-events-none opacity-60 select-none' : undefined}
             >
-          <Tabs
-            activeId={tab}
-            onChange={(id) => setTab(id as typeof tab)}
-            tabs={[
-              { id: 'exam', label: 'Khám & ICD-10' },
-              { id: 'cls', label: 'Chỉ định & KQ CLS', count: draft.clsOrders.length },
-              ...(hasPrescriptions
-                ? [{ id: 'rx', label: 'Đơn thuốc', count: draft.prescriptionItems.length }]
-                : []),
-            ]}
-          />
+              <Tabs
+                activeId={tab}
+                onChange={(id) => {
+                  if (activeDraft) setTab(id as typeof tab);
+                }}
+                tabs={[
+                  { id: 'exam', label: 'Khám & ICD-10' },
+                  { id: 'cls', label: 'Chỉ định & KQ CLS', count: activeDraft?.clsOrders.length ?? 0 },
+                  ...(hasPrescriptions
+                    ? [{ id: 'rx', label: 'Đơn thuốc', count: activeDraft?.prescriptionItems.length ?? 0 }]
+                    : []),
+                ]}
+              />
+            </div>
 
           {tab === 'exam' ? (
             <div className="mt-4 space-y-4">
@@ -444,8 +457,8 @@ export const DoctorPage: React.FC = () => {
                   {(props) => (
                     <Textarea
                       {...props}
-                      disabled={isPublished}
-                      value={draft.symptoms}
+                      disabled={formDisabled}
+                      value={activeDraft?.symptoms ?? ''}
                       onChange={(e) => setDraft((p) => (p ? { ...p, symptoms: e.target.value } : p))}
                     />
                   )}
@@ -454,8 +467,8 @@ export const DoctorPage: React.FC = () => {
                   {(props) => (
                     <Textarea
                       {...props}
-                      disabled={isPublished}
-                      value={draft.clinicalNotes}
+                      disabled={formDisabled}
+                      value={activeDraft?.clinicalNotes ?? ''}
                       onChange={(e) => setDraft((p) => (p ? { ...p, clinicalNotes: e.target.value } : p))}
                     />
                   )}
@@ -468,7 +481,7 @@ export const DoctorPage: React.FC = () => {
                     {(props) => (
                       <Input
                         {...props}
-                        disabled={isPublished}
+                        disabled={formDisabled}
                         value={icdQuery}
                         onChange={(e) => setIcdQuery(e.target.value.toUpperCase())}
                         placeholder="VD: I10"
@@ -479,7 +492,7 @@ export const DoctorPage: React.FC = () => {
                     {(props) => (
                       <Input
                         {...props}
-                        disabled={isPublished}
+                        disabled={formDisabled}
                         value={icdName}
                         onChange={(e) => setIcdName(e.target.value)}
                         placeholder="VD: Tăng huyết áp vô căn"
@@ -489,7 +502,7 @@ export const DoctorPage: React.FC = () => {
                   <Button
                     size="sm"
                     variant="outline"
-                    disabled={isPublished || !ICD10_PATTERN.test(icdQuery.trim()) || !icdName.trim()}
+                    disabled={formDisabled || !ICD10_PATTERN.test(icdQuery.trim()) || !icdName.trim()}
                     onClick={() => {
                       addIcd({ code: icdQuery.trim(), name: icdName.trim() });
                       setIcdQuery('');
@@ -500,7 +513,7 @@ export const DoctorPage: React.FC = () => {
                   </Button>
                 </div>
                 <div className="flex flex-wrap gap-2 pt-1">
-                  {draft.diagnoses.map((d) => (
+                  {(activeDraft?.diagnoses ?? []).map((d) => (
                     <span
                       key={d.code}
                       className="rounded-full bg-[#d4f7e2] px-3 py-1 text-xs font-medium text-[#005231]"
@@ -516,8 +529,8 @@ export const DoctorPage: React.FC = () => {
                   {(props) => (
                     <Textarea
                       {...props}
-                      disabled={isPublished}
-                      value={draft.conclusion}
+                      disabled={formDisabled}
+                      value={activeDraft?.conclusion ?? ''}
                       onChange={(e) => setDraft((p) => (p ? { ...p, conclusion: e.target.value } : p))}
                     />
                   )}
@@ -526,8 +539,8 @@ export const DoctorPage: React.FC = () => {
                   {(props) => (
                     <Textarea
                       {...props}
-                      disabled={isPublished}
-                      value={draft.followUpInstruction}
+                      disabled={formDisabled}
+                      value={activeDraft?.followUpInstruction ?? ''}
                       onChange={(e) => setDraft((p) => (p ? { ...p, followUpInstruction: e.target.value } : p))}
                     />
                   )}
@@ -557,7 +570,7 @@ export const DoctorPage: React.FC = () => {
                         <div className="flex items-center gap-2">
                           <input
                             type="checkbox"
-                            disabled={!svc.hasActiveRoom || isPublished}
+                            disabled={!svc.hasActiveRoom || formDisabled}
                             checked={checked}
                             onChange={(e) =>
                               setSelectedClsIds((prev) =>
@@ -579,7 +592,7 @@ export const DoctorPage: React.FC = () => {
                     variant="primary"
                     size="sm"
                     leftIcon={<FlaskConical className="h-4 w-4" />}
-                    disabled={selectedClsIds.length === 0 || isPublished}
+                    disabled={formDisabled || selectedClsIds.length === 0}
                     loading={orderClsMutation.isPending}
                     onClick={() => orderClsMutation.mutate()}
                   >
@@ -590,7 +603,7 @@ export const DoctorPage: React.FC = () => {
 
               <div className="space-y-2.5">
                 <h3 className="text-sm font-semibold text-on-surface">Theo dõi &amp; Kết quả CLS</h3>
-                {draft.clsOrders.map((ord) => (
+                {(activeDraft?.clsOrders ?? []).map((ord) => (
                   <div key={ord.id} className="rounded-xl bg-surface-container-low/70 p-3.5 text-xs">
                     <div className="flex items-center justify-between">
                       <strong className="text-on-surface">{ord.serviceName}</strong>
@@ -610,7 +623,7 @@ export const DoctorPage: React.FC = () => {
               </Banner>
 
               <div className="space-y-2">
-                {draft.prescriptionItems.map((line, idx) => (
+                {(activeDraft?.prescriptionItems ?? []).map((line, idx) => (
                   <div key={`${line.drugId}-${idx}`} className="rounded-xl bg-surface-container-low/75 p-3.5 text-xs">
                     <div className="flex items-center justify-between">
                       <strong className="text-on-surface">{idx + 1}. {line.drugName} ({line.activeIngredient})</strong>
@@ -622,8 +635,7 @@ export const DoctorPage: React.FC = () => {
               </div>
             </div>
           ) : null}
-        </Card>
-      )}
+          </Card>
         </div>
       </div>
 
