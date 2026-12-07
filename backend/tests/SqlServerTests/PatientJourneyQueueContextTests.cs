@@ -186,6 +186,33 @@ public sealed class PatientJourneyQueueContextTests
             result.GetProperty("steps").EnumerateArray().Select(s => s.GetProperty("id").GetString()));
     }
 
+    // Staging 07/12/2026: nội soi đã Xong nhưng kết quả còn Draft, vé quay lại kẹt Deferred mà bệnh nhân chỉ thấy "Hoãn lượt".
+    [Fact]
+    public async Task Journey_explains_which_CLS_results_the_deferred_return_ticket_is_waiting_for()
+    {
+        await using var f = await JourneyHost.CreateAsync(); var encounter = await f.EncounterAsync();
+        var order = await f.Db.InsertAsync("clinical.ServiceOrder", new { EncounterId = encounter, OrderRoundNumber = 1, OrderBatchStatus = "Confirmed" });
+        var draft = await f.Db.InsertAsync("clinical.ServiceOrderItem", new { ServiceOrderId = order, ServiceNameSnapshot = "Item A", ItemStatus = "ServiceFinished" });
+        var published = await f.Db.InsertAsync("clinical.ServiceOrderItem", new { ServiceOrderId = order, ServiceNameSnapshot = "Item B", ItemStatus = "Completed" });
+        await f.Db.InsertAsync("clinical.CLSResult", new { ServiceOrderItemId = draft, ResultStatus = "Draft" });
+        await f.Db.InsertAsync("clinical.CLSResult", new { ServiceOrderItemId = published, ResultStatus = "Published", PublishedAtUtc = f.Now });
+        await f.ChargeAsync(encounter, draft, BillingItemStatus.Paid, 100, 100);
+        await f.TicketAsync(encounter, f.Room, "InitialConsultation", "Finished", 1, f.Now.AddMinutes(-30));
+        await f.TicketAsync(encounter, f.ClsRoom, "CLS", "Finished", 2, f.Now.AddMinutes(-20), draft);
+        await f.TicketAsync(encounter, f.ClsRoom, "CLS", "Finished", 3, f.Now.AddMinutes(-15), published);
+        await f.TicketAsync(encounter, f.Room, "ReturnConsultation", "Deferred", 4, f.Now.AddMinutes(-10));
+        using var client = f.Client(); var result = await client.GetFromJsonAsync<JsonElement>(Route, Ct);
+        var steps = result.GetProperty("steps").EnumerateArray().ToArray(); Assert.Equal(4, steps.Length);
+        string? Text(JsonElement s, string name) => s.GetProperty(name).ValueKind == JsonValueKind.Null ? null : s.GetProperty(name).GetString();
+        Assert.Equal(new string?[] { null, "Draft", "Published", null }, steps.Select(s => Text(s, "resultStatus")));
+        Assert.Null(Text(steps[0], "detail"));
+        Assert.Equal("Đã thực hiện, đang chờ trả kết quả.", Text(steps[1], "detail"));
+        Assert.Equal("Đã có kết quả.", Text(steps[2], "detail"));
+        // Chỉ chặng chưa Published (tên lấy từ khoản thu "Test CLS"); chặng đã có kết quả không nằm trong danh sách chờ.
+        Assert.StartsWith("Đang chờ kết quả: Test CLS. ", Text(steps[3], "detail"));
+        Assert.Equal("Deferred", steps[3].GetProperty("status").GetString());
+    }
+
     [Fact]
     public async Task A_return_ticket_issued_yesterday_but_activated_today_is_in_the_journey()
     {
