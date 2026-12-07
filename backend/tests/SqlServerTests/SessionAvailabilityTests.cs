@@ -61,8 +61,10 @@ public sealed partial class SchedulingHoldTests
         finally { await CleanupQueueAsync(day); }
     }
 
-    [Fact]
-    public async Task Session_waits_for_clinical_conclusion_and_all_tickets_final_then_closes_once_in_parallel()
+    [Theory]
+    [InlineData("Completed")]
+    [InlineData("Abandoned")]
+    public async Task Session_waits_for_clinical_conclusion_and_all_tickets_final_then_closes_once_in_parallel(string terminalStatus)
     {
         var clock = new BoundaryDbClock(AtIct(8, 0)); await using var services = QueueServices(clock);
         var day = await SeedBoundaryDayAsync(services, clock);
@@ -78,11 +80,9 @@ public sealed partial class SchedulingHoldTests
                 return await scope.ServiceProvider.GetRequiredService<SessionCompletionJob>().TryCompleteAsync(day.Id, Ct);
             }
             Assert.False(await Complete());
-            await ExecAsync($"UPDATE clinical.Encounter SET Status='Abandoned' WHERE Id='{ticket.EncounterId}'");
-            Assert.False(await Complete());
             var back = Guid.NewGuid();
             await ExecAsync($"""
-                UPDATE clinical.Encounter SET Status='Completed' WHERE Id='{ticket.EncounterId}';
+                UPDATE clinical.Encounter SET Status='{terminalStatus}' WHERE Id='{ticket.EncounterId}';
                 INSERT INTO scheduling.QueueTicket (Id,EncounterId,TargetRoomId,ServiceOrderId,TicketNumber,TicketType,SequenceNumber,QueueStatus,IssuedAtUtc)
                 VALUES ('{back}','{ticket.EncounterId}','{day.AssignedRoomId}',NEWID(),'TEST-{back:N}','ReturnConsultation',1,'Deferred',SYSUTCDATETIME());
                 """);
@@ -92,6 +92,9 @@ public sealed partial class SchedulingHoldTests
             Assert.Equal(1, await CountAsync($"SELECT COUNT(*) FROM scheduling.Appointment WHERE Id='{appointment.AppointmentId}' AND Status='Completed'"));
             Assert.Equal(1, await CountAsync($"SELECT COUNT(*) FROM scheduling.DoctorDayQuota WHERE Id='{day.Id}' AND SessionStatus='Completed' AND IsOpen=0 AND AdmittedCount=1"));
             Assert.Equal(0, await CountAsync($"SELECT COUNT(*) FROM scheduling.ActiveBookingClaim WHERE AppointmentId='{appointment.AppointmentId}' AND IsActive=1"));
+            Assert.Equal(1, await CountAsync($"SELECT COUNT(*) FROM shared.AuditLog WHERE RecordId='{appointment.AppointmentId}' AND ChangedColumns='Status' AND NewValuesJson LIKE '%Completed%'"));
+            Assert.Equal(1, await CountAsync($"SELECT COUNT(*) FROM shared.AuditLog WHERE RecordId='{day.Id}' AND ChangedColumns='SessionStatus,IsOpen'"));
+            Assert.False(await Complete());
             Assert.Equal(1, await CountAsync($"SELECT COUNT(*) FROM shared.AuditLog WHERE RecordId='{day.Id}' AND ChangedColumns='SessionStatus,IsOpen'"));
         }
         finally { await CleanupQueueAsync(day); await ExecAsync($"DELETE FROM shared.AuditLog WHERE RecordId='{day.Id}'"); }
