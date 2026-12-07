@@ -146,7 +146,6 @@ export const MyAppointmentsPage: React.FC = () => {
         <div className="space-y-4">
           {items.map((apt) => {
             const isPastDate = Boolean(apt.serviceDate && apt.serviceDate.slice(0, 10) < todayIso);
-            const isPastCancelled = apt.status === 'Cancelled' && isPastDate;
             const isPastCheckedIn = apt.status === 'CheckedIn' && isPastDate;
             return (
             <Card key={apt.id} className="hover:border-primary/40 transition-colors overflow-hidden">
@@ -164,11 +163,7 @@ export const MyAppointmentsPage: React.FC = () => {
 
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      <StatusPill
-                        status={apt.status}
-                        labelOverride={isPastCancelled ? 'Vé đã hủy do quá ngày khám' : undefined}
-                        toneOverride={isPastCancelled ? 'neutral' : undefined}
-                      />
+                      <StatusPill status={apt.status} />
                       {apt.status === 'CheckedIn' && apt.queueNumber ? (
                         <span className="rounded-full bg-primary px-3 py-0.5 text-xs font-semibold tabular-nums text-white shadow-sm">
                           STT: {apt.queueNumber}

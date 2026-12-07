@@ -750,7 +750,7 @@ describe('Patient Web', () => {
     expect(screen.queryByText(/Hồ sơ đang trong quá trình khám và hoàn thiện/i)).not.toBeInTheDocument();
   });
 
-  it('UI-007: MyAppointmentsPage and AppointmentTicketPage display past Cancelled ticket with clear wording', async () => {
+  it('UI-007: MyAppointmentsPage and AppointmentTicketPage keep general Cancelled wording for past dates and explain past CheckedIn', async () => {
     patientApiMock.override('GET', '/api/scheduling/patient/appointments', () => ({
       data: {
         page: 1,
@@ -770,14 +770,31 @@ describe('Patient Web', () => {
             currency: 'VND',
             confirmedAtUtc: '2026-12-01T01:00:00Z',
             checkInDeadlineUtc: null,
-            cancelledAtUtc: '2026-12-02T00:10:00Z',
+            cancelledAtUtc: '2026-12-01T03:00:00Z',
+          },
+          {
+            appointmentId: 'apt-old-checkin',
+            appointmentNumber: 'SH-261201-002',
+            status: 'CheckedIn',
+            patientId: 'prof-self',
+            doctorId: 'doc-1',
+            doctorName: 'BS.CKI Trần Quốc Khánh',
+            serviceDate: '2026-12-01',
+            assignedRoomId: 'room-1',
+            appliedConsultationFee: 150000,
+            currency: 'VND',
+            confirmedAtUtc: '2026-12-01T01:00:00Z',
+            checkInDeadlineUtc: null,
+            cancelledAtUtc: null,
           },
         ],
       },
     }));
 
     renderWithProviders(<MyAppointmentsPage />, ['/appointments'], '/appointments');
-    expect(await screen.findByText('Vé đã hủy do quá ngày khám')).toBeInTheDocument();
+    expect(await screen.findByText('SH-261201-001')).toBeInTheDocument();
+    expect(screen.queryByText('Vé đã hủy do quá ngày khám')).not.toBeInTheDocument();
+    expect(screen.getByText(/Lượt khám ngày trước đã qua giờ phục vụ/i)).toBeInTheDocument();
 
     cleanup();
     patientApiMock.override('GET', '/api/scheduling/patient/appointments/:id', () => ({
@@ -794,12 +811,13 @@ describe('Patient Web', () => {
         currency: 'VND',
         confirmedAtUtc: '2026-12-01T01:00:00Z',
         checkInDeadlineUtc: null,
-        cancelledAtUtc: '2026-12-02T00:10:00Z',
+        cancelledAtUtc: '2026-12-01T03:00:00Z',
       },
     }));
 
     renderWithProviders(<AppointmentTicketPage />, ['/appointments/apt-old-cancel/ticket'], '/appointments/:id/ticket');
-    expect((await screen.findAllByText('Vé đã hủy do quá ngày khám')).length).toBeGreaterThanOrEqual(2);
+    expect(await screen.findByText('Vé khám đã được hủy')).toBeInTheDocument();
+    expect(screen.queryByText('Vé đã hủy do quá ngày khám')).not.toBeInTheDocument();
     expect(screen.queryByText(/Chưa cấp số thứ tự/i)).not.toBeInTheDocument();
   });
 });

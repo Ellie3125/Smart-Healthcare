@@ -66,11 +66,7 @@ export const AppointmentTicketPage: React.FC = () => {
               </p>
             ) : null}
           </div>
-          <StatusPill
-            status={t.status}
-            labelOverride={isCancelled && isPastServiceDate ? 'Vé đã hủy do quá ngày khám' : undefined}
-            toneOverride={isCancelled && isPastServiceDate ? 'neutral' : undefined}
-          />
+          <StatusPill status={t.status} />
         </div>
 
         <div className="p-6 sm:p-8 flex flex-col items-center gap-5 text-center">
@@ -82,10 +78,8 @@ export const AppointmentTicketPage: React.FC = () => {
           </div>
 
           {isCancelled ? (
-            <Banner tone="info" title={isPastServiceDate ? 'Vé đã hủy do quá ngày khám' : 'Vé khám đã được hủy'}>
-              {isPastServiceDate
-                ? 'Vé của ngày khám trước đã quá hạn và được hệ thống đóng vào cuối ngày. Vui lòng đặt lịch mới nếu bạn vẫn cần khám.'
-                : 'Lịch hẹn này đã bị hủy và không còn hiệu lực tiếp nhận tại quầy.'}
+            <Banner tone="info" title="Vé khám đã được hủy">
+              Lịch hẹn này đã bị hủy và không còn hiệu lực tiếp nhận tại quầy.
             </Banner>
           ) : isNoShow ? (
             <Banner tone="warning" title="Đã quá hạn tiếp nhận trong ngày">
