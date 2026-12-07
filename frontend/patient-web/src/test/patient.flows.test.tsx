@@ -18,6 +18,7 @@ import { ChatbotPage } from '../pages/assistant/ChatbotPage';
 import { PublicDisplayPage } from '../pages/public/PublicDisplayPage';
 import { BookingDoctorsPage } from '../pages/booking/BookingDoctorsPage';
 import { NotificationsPage } from '../pages/assistant/NotificationsPage';
+import { TodayJourneyPage } from '../pages/journey/TodayJourneyPage';
 
 // Không còn backend giả: luồng gọi API được kiểm bằng chạy thật với Backend (VNPAY sandbox + seed).
 function renderWithProviders(ui: React.ReactElement, initialEntries: string[], pathPattern: string) {
@@ -413,5 +414,210 @@ describe('Patient Web', () => {
     expect(allTab()).toHaveTextContent('Tất cả35');
     expect(unreadTab()).toHaveTextContent('Chưa đọc5');
     expect(requestedQueries).toContainEqual({ unreadOnly: false, page: 2 });
+  });
+
+  it('UI-005: TodayJourneyPage explains Pending/Rejected/missing Self profile on 404, handles PROFILE_PENDING_VERIFICATION and 500 retry', async () => {
+    patientApiMock.override('GET', '/api/clinical/patient/today-journey', () => ({
+      status: 404,
+      data: { code: 'NotFound', title: 'Không tìm thấy hồ sơ.' },
+    }));
+    patientApiMock.override('GET', '/api/patient/profiles', () => ({
+      data: [
+        {
+          patientId: 'prof-self',
+          fullName: 'Nguyễn Minh Tâm',
+          dateOfBirth: '1992-04-18',
+          gender: 'Male',
+          phoneNumber: '0901234567',
+          address: 'Hà Nội',
+          relationship: 'Self',
+          verificationStatus: 'Pending',
+          isActive: true,
+        },
+      ],
+    }));
+
+    renderWithProviders(<TodayJourneyPage />, ['/today-journey'], '/today-journey');
+    expect(
+      await screen.findByText(/Hồ sơ của bạn chưa được xác minh\. Vui lòng mang CCCD\/giấy tờ tới quầy tiếp nhận để xác minh/i),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Xem trạng thái xác minh/i })).toHaveAttribute(
+      'href',
+      '/profiles/prof-self/verification',
+    );
+    expect(screen.queryByText(/Không tìm thấy hồ sơ/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Đã có sự cố xảy ra/i)).not.toBeInTheDocument();
+
+    // Self Rejected
+    patientApiMock.override('GET', '/api/patient/profiles', () => ({
+      data: [
+        {
+          patientId: 'prof-self',
+          fullName: 'Nguyễn Minh Tâm',
+          dateOfBirth: '1992-04-18',
+          gender: 'Male',
+          phoneNumber: '0901234567',
+          address: 'Hà Nội',
+          relationship: 'Self',
+          verificationStatus: 'Rejected',
+          rejectionReason: 'Ảnh mờ không khớp thông tin',
+          isActive: true,
+        },
+      ],
+    }));
+    renderWithProviders(<TodayJourneyPage />, ['/today-journey'], '/today-journey');
+    expect(await screen.findByText(/Hồ sơ chính chủ đã bị từ chối xác minh/i)).toBeInTheDocument();
+    expect(screen.getByText(/Ảnh mờ không khớp thông tin/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Đi tới trang xác minh/i })).toHaveAttribute(
+      'href',
+      '/profiles/prof-self/verification',
+    );
+
+    // Không có hồ sơ Self
+    patientApiMock.override('GET', '/api/patient/profiles', () => ({
+      data: [
+        {
+          patientId: 'prof-mom',
+          fullName: 'Lê Thị Hoa',
+          dateOfBirth: '1965-08-12',
+          gender: 'Female',
+          phoneNumber: '0902345678',
+          address: 'Hà Nội',
+          relationship: 'Parent',
+          verificationStatus: 'Verified',
+          isActive: true,
+        },
+      ],
+    }));
+    renderWithProviders(<TodayJourneyPage />, ['/today-journey'], '/today-journey');
+    expect(await screen.findByText(/Chưa có hồ sơ chính chủ hợp lệ/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Tạo hồ sơ chính chủ/i })).toHaveAttribute('href', '/profiles/new');
+
+    // Self Verified nhưng vẫn 404 (ví dụ nhiều hồ sơ Self hoặc liên kết đổi) -> không nói "chưa ghi nhận lượt khám"
+    patientApiMock.override('GET', '/api/clinical/patient/today-journey', () => ({
+      status: 404,
+      data: { code: 'NotFound', title: 'Không tìm thấy hồ sơ.' },
+    }));
+    patientApiMock.override('GET', '/api/patient/profiles', () => ({
+      data: [
+        {
+          patientId: 'prof-self-1',
+          fullName: 'Nguyễn Minh Tâm',
+          dateOfBirth: '1992-04-18',
+          gender: 'Male',
+          phoneNumber: '0901234567',
+          address: 'Hà Nội',
+          relationship: 'Self',
+          verificationStatus: 'Verified',
+          isActive: true,
+        },
+        {
+          patientId: 'prof-self-2',
+          fullName: 'Nguyễn Minh Tâm',
+          dateOfBirth: '1992-04-18',
+          gender: 'Male',
+          phoneNumber: '0901234567',
+          address: 'Hà Nội',
+          relationship: 'Self',
+          verificationStatus: 'Verified',
+          isActive: true,
+        },
+      ],
+    }));
+    renderWithProviders(<TodayJourneyPage />, ['/today-journey'], '/today-journey');
+    expect(
+      await screen.findByText(/Không xác định được hồ sơ chính chủ để hiển thị hành trình\. Vui lòng liên hệ quầy tiếp nhận\./i),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Tải lại/i })).toBeInTheDocument();
+
+    // Backend trả PROFILE_PENDING_VERIFICATION: không gọi /api/patient/profiles
+    let profileCalls = 0;
+    patientApiMock.override('GET', '/api/patient/profiles', () => {
+      profileCalls += 1;
+      return { data: [] };
+    });
+    patientApiMock.override('GET', '/api/clinical/patient/today-journey', () => ({
+      status: 403,
+      data: { code: 'PROFILE_PENDING_VERIFICATION', title: 'Chưa xác minh' },
+    }));
+    renderWithProviders(<TodayJourneyPage />, ['/today-journey'], '/today-journey');
+    expect(await screen.findByText(/Hồ sơ của bạn chưa được xác minh/i)).toBeInTheDocument();
+    expect(profileCalls).toBe(0);
+
+    // 500 giữ ErrorState có nút Thử lại
+    patientApiMock.override('GET', '/api/clinical/patient/today-journey', () => ({
+      status: 500,
+      data: { code: 'INTERNAL_ERROR', detail: 'Lỗi máy chủ tạm thời' },
+    }));
+    renderWithProviders(<TodayJourneyPage />, ['/today-journey'], '/today-journey');
+    expect(await screen.findByRole('button', { name: /Thử lại/i })).toBeInTheDocument();
+  });
+
+  it('UI-005: TodayJourneyPage renders "Chờ kết quả cận lâm sàng" for Deferred return step and keeps "Hoãn lượt" for Deferred CLS step', async () => {
+    patientApiMock.override('GET', '/api/clinical/patient/today-journey', () => ({
+      data: {
+        patientProfileId: 'prof-self',
+        patientName: 'Nguyễn Minh Tâm',
+        serviceDate: '2026-12-07',
+        unpaidClsCount: 0,
+        steps: [
+          {
+            id: 'st-cls',
+            title: 'Nội soi dạ dày',
+            location: 'Phòng Nội soi 01',
+            status: 'Deferred',
+          },
+          {
+            id: 'st-ret',
+            title: 'Quay lại bác sĩ',
+            location: 'Phòng khám P201',
+            status: 'Deferred',
+            displayNumber: 'PK01-R001',
+          },
+        ],
+      },
+    }));
+
+    renderWithProviders(<TodayJourneyPage />, ['/today-journey'], '/today-journey');
+    expect(await screen.findByText('Chờ kết quả cận lâm sàng')).toBeInTheDocument();
+    expect(
+      screen.getByText('Khi đủ kết quả, hệ thống tự xếp bạn vào hàng chờ gặp lại bác sĩ.'),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText('Hoãn lượt')).toHaveLength(1);
+  });
+
+  it('UI-005: TodayJourneyPage renders server detail once without duplicating fallback waiting text', async () => {
+    patientApiMock.override('GET', '/api/clinical/patient/today-journey', () => ({
+      data: {
+        patientProfileId: 'prof-self',
+        patientName: 'Nguyễn Minh Tâm',
+        serviceDate: '2026-12-07',
+        unpaidClsCount: 0,
+        steps: [
+          {
+            id: 'st-cls',
+            title: 'Nội soi dạ dày',
+            location: 'Phòng Nội soi 01',
+            status: 'Completed',
+            resultStatus: 'Draft',
+            detail: 'Đã thực hiện, đang chờ trả kết quả.',
+          },
+          {
+            id: 'st-ret',
+            title: 'Quay lại bác sĩ',
+            location: 'Phòng khám P201',
+            status: 'Deferred',
+            resultStatus: null,
+            displayNumber: 'PK01-R001',
+            detail: 'Đang chờ kết quả: Nội soi dạ dày. Khi đủ kết quả, hệ thống tự xếp bạn vào hàng chờ gặp lại bác sĩ.',
+          },
+        ],
+      },
+    }));
+
+    renderWithProviders(<TodayJourneyPage />, ['/today-journey'], '/today-journey');
+    expect(await screen.findByText('Đã thực hiện, đang chờ trả kết quả.')).toBeInTheDocument();
+    expect(screen.getByText('Chờ kết quả cận lâm sàng')).toBeInTheDocument();
+    expect(screen.getAllByText(/Khi đủ kết quả/i)).toHaveLength(1);
   });
 });

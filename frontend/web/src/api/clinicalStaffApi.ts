@@ -192,7 +192,6 @@ async function getDoctorWorkspace(encounterId: string): Promise<DoctorEncounterW
       unit: '',
       usageInstruction: i.usageInstructions,
     })),
-    amendmentHistory: [],
   };
 }
 

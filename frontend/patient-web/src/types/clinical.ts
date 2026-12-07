@@ -5,7 +5,8 @@ export interface JourneyStep {
   status: 'Completed' | 'InProgress' | 'Waiting' | 'Called' | 'Deferred';
   queueNumber?: string;
   displayNumber?: string | null;
-  detail?: string;
+  resultStatus?: string | null;
+  detail?: string | null;
   updatedAt?: string;
 }
 

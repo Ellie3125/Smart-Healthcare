@@ -15,7 +15,7 @@ import {
 } from '../../shared/ui';
 import { getVNDateISO } from '../../shared/lib/datetime';
 import { createIdempotencyKey } from '../../shared/lib/idempotency';
-import { extractFriendlyError } from '../../shared/lib/errors';
+import { ApiHttpError, extractFriendlyError } from '../../shared/lib/errors';
 
 export const WalkInRegisterPage: React.FC = () => {
   const { pushToast } = useToast();
@@ -56,7 +56,31 @@ export const WalkInRegisterPage: React.FC = () => {
       setStep(2);
       pushToast(`Đăng ký khám trực tiếp thành công. STT ${res.queueNumber}`, 'success');
     },
-    onError: (err) => pushToast(extractFriendlyError(err).message, 'danger'),
+    onError: (err) => {
+      const problem =
+        err instanceof ApiHttpError
+          ? err.problem
+          : (err as { response?: { data?: { code?: string; detail?: string; title?: string } } })?.response?.data;
+      const code = (
+        problem?.code ||
+        (err instanceof ApiHttpError ? err.code : (err as { code?: string })?.code) ||
+        ''
+      )
+        .trim()
+        .toUpperCase();
+      if (code === 'ACTIVEENCOUNTEREXISTS' || code === 'ACTIVE_ENCOUNTER_EXISTS') {
+        pushToast(
+          'Bệnh nhân đang có lượt khám chưa kết thúc (còn phòng khám/cận lâm sàng chưa xong). Phải hoàn tất lượt đó trước khi tiếp nhận lịch khác.',
+          'danger',
+        );
+        return;
+      }
+      if (code === 'INVALIDAPPOINTMENTSTATE' || code === 'INVALID_APPOINTMENT_STATE') {
+        pushToast(problem?.detail?.trim() || 'Lịch hẹn ở trạng thái không thể tiếp nhận.', 'danger');
+        return;
+      }
+      pushToast(extractFriendlyError(err).message, 'danger');
+    },
   });
 
   const chosenDoc = (doctorsQuery.data ?? []).find((d) => d.doctorId === selectedDoctorId);
