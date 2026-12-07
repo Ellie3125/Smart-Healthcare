@@ -23,6 +23,9 @@ public enum SchedulingErrorCode
 
     /// <summary>Dịch vụ CLS không tồn tại, ngừng hoạt động hoặc không còn phòng/vị trí hoạt động (Phạm vi §6.3).</summary>
     MedicalServiceUnavailable,
+
+    /// <summary>Bệnh nhân đang có lượt khám chưa kết thúc.</summary>
+    ActiveEncounterExists,
 }
 
 /// <summary>Lỗi nghiệp vụ Scheduling trả cho module gọi. Không retry: dữ liệu hoặc trạng thái phải đổi trước.</summary>

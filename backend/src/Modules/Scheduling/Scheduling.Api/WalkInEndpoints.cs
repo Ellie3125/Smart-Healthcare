@@ -43,11 +43,11 @@ public static class WalkInEndpoints
         }
         catch (SchedulingException error)
         {
-            return Problem(error.Code.ToString(), error.Code == SchedulingErrorCode.AppointmentNotFound ? 404 : 409);
+            return Problem(error.Code.ToString(), error.Code == SchedulingErrorCode.AppointmentNotFound ? 404 : 409, error.Message);
         }
         catch (BillingException error)
         {
-            return Problem(error.Code.ToString(), error.Code == BillingErrorCode.InvalidRequest ? 400 : 409);
+            return Problem(error.Code.ToString(), error.Code == BillingErrorCode.InvalidRequest ? 400 : 409, error.Message);
         }
     }
 
@@ -61,8 +61,8 @@ public static class WalkInEndpoints
         return TypedResults.Ok(await identity.FindPatientsForReceptionAsync(key, ct));
     }
 
-    private static IResult Problem(string code, int status) => TypedResults.Problem(statusCode: status,
-        title: "Không thể đăng ký tại quầy.", extensions: new Dictionary<string, object?> { ["code"] = code });
+    private static IResult Problem(string code, int status, string? detail = null) => TypedResults.Problem(statusCode: status,
+        title: "Không thể đăng ký tại quầy.", detail: detail ?? "Không thể đăng ký tại quầy.", extensions: new Dictionary<string, object?> { ["code"] = code });
 
     private sealed record RegisterWalkIn(Guid PatientId, Guid DoctorId);
 }

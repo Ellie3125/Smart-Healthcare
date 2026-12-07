@@ -43,7 +43,7 @@ public static class CheckInEndpoints
                 SchedulingErrorCode.InvalidInput => 400,
                 SchedulingErrorCode.AppointmentNotFound => 404,
                 _ => 409,
-            });
+            }, e.Message);
         }
     }
 
@@ -60,8 +60,8 @@ public static class CheckInEndpoints
         return TypedResults.Ok(new TodayPage(number, size, rows.Count > size, rows.Take(size).ToArray()));
     }
 
-    private static IResult Problem(SchedulingErrorCode code, int status) => TypedResults.Problem(statusCode: status,
-        title: "Không thể xử lý lịch hẹn.", extensions: new Dictionary<string, object?> { ["code"] = code.ToString() });
+    private static IResult Problem(SchedulingErrorCode code, int status, string? detail = null) => TypedResults.Problem(statusCode: status,
+        title: "Không thể xử lý lịch hẹn.", detail: detail ?? "Tham số tra cứu lịch hẹn không hợp lệ.", extensions: new Dictionary<string, object?> { ["code"] = code.ToString() });
 
     private sealed record TodayPage(int Page, int PageSize, bool HasMore, IReadOnlyList<TodayAppointment> Items);
 }

@@ -46,13 +46,18 @@ public sealed class CheckInEndpointTests
             Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
         }
         foreach (var (error, expected) in new[] { (SchedulingErrorCode.AppointmentNotFound, HttpStatusCode.NotFound),
-            (SchedulingErrorCode.CheckInDeadlinePassed, HttpStatusCode.Conflict), (SchedulingErrorCode.InvalidInput, HttpStatusCode.BadRequest) })
+            (SchedulingErrorCode.CheckInDeadlinePassed, HttpStatusCode.Conflict),
+            (SchedulingErrorCode.CheckInNotOpen, HttpStatusCode.Conflict),
+            (SchedulingErrorCode.InvalidAppointmentState, HttpStatusCode.Conflict),
+            (SchedulingErrorCode.ActiveEncounterExists, HttpStatusCode.Conflict),
+            (SchedulingErrorCode.InvalidInput, HttpStatusCode.BadRequest) })
         {
             store.Error = error;
             using var response = await client.PostAsync(route, null, ct);
             Assert.Equal(expected, response.StatusCode);
             using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
             Assert.Equal(error.ToString(), json.RootElement.GetProperty("code").GetString());
+            Assert.Equal("Lịch hẹn không đủ điều kiện check-in.", json.RootElement.GetProperty("detail").GetString());
         }
     }
 }
