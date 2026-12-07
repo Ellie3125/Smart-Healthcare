@@ -1,6 +1,6 @@
 # Contract module Scheduling
 
-- contract_version: **v0.18** (Draft, chờ trưởng nhóm duyệt; v0.4 Approved 12/11/2026)
+- contract_version: **v0.19** (Draft, chờ trưởng nhóm duyệt; v0.4 Approved 12/11/2026)
 - Trạng thái: **Approved** (H-02, trưởng nhóm duyệt 10/11/2026). Q1 đã chốt 17/11/2026; Q2–Q5 ở §6 vẫn là đề xuất cho tới khi trưởng nhóm chốt từng câu.
 - Người giữ: theo ownership.md mục 1. Task: W1-04.
 - Mã nguồn: `backend/src/Modules/Scheduling/Scheduling.Contracts/` (in-process), `Scheduling.Api/` (HTTP).
@@ -42,7 +42,7 @@ DTO trùng tên trường và kiểu với DTO tạm của W2-05 (PR #44, `Sched
 - Số thứ tự: `SequenceNumber` = MAX của phiên (bác sĩ, ngày) + 1 dưới khóa quota; `TicketNumber = <quotaId:N>-<sequence:D3>` (mã nội bộ, có phạm vi phiên); UI hiển thị `SequenceNumber`.
 - Replay: Appointment đã `CheckedIn` thì trả vé cũ với `AlreadyCheckedIn = true`, không mở Encounter lần hai.
 - Ra: `CheckInResult(AppointmentId, PatientId, DoctorId, ServiceDate, CheckedInAtUtc, AlreadyCheckedIn, QueueTicketId, TicketNumber, SequenceNumber, EncounterId)`.
-- Lỗi: `AppointmentNotFound`, `InvalidAppointmentState` (Cancelled, Absent, Rescheduled, Completed, phiên đóng, hoặc bệnh nhân đang có Encounter dở), `CheckInNotOpen` (chưa tới ngày D), `CheckInDeadlinePassed` (lịch chuyển `Absent` cùng lúc).
+- Lỗi: `AppointmentNotFound`, `InvalidAppointmentState` (Cancelled, Absent, Rescheduled, Completed, phiên đóng), `ActiveEncounterExists` (bệnh nhân đang có Encounter chưa kết thúc; v0.19), `CheckInNotOpen` (chưa tới ngày D), `CheckInDeadlinePassed` (lịch chuyển `Absent` cùng lúc).
 - Job `CheckInDeadlineJob` (Worker, mỗi phút): phiên đã qua hạn thì lịch `Scheduled` → `Absent`; không giảm `AdmittedCount`, không hoàn phí.
 
 ### 2.3 `CreateClsTicketsAsync`
@@ -81,7 +81,7 @@ Payload:
 - `QueueCalled(EventId, QueueTicketId, EncounterId, PatientId, RoomId, StationId, TicketNumber, SequenceNumber, TicketType, PerformedByUserId, OccurredAtUtc, OperationId?)`, Version 1. Ghi Outbox cùng transaction với allocation và audit; publisher lỗi thì rollback cả trạng thái Called.
 - `ClsTicketCancelled(EventId, QueueTicketId, EncounterId, PatientId, ServiceOrderItemId, Reason = EndOfServiceDay, OccurredAtUtc, OperationId?)`, Version 1. Mốc cuối ngày theo giờ Việt Nam tính từ giờ DB.
 - `ReturnTicketActivated(EventId, EncounterId, PatientId, ServiceOrderId, QueueTicketId, RoomId, DoctorId, TicketNumber, OccurredAtUtc, OperationId?)`, Version 1.
-- Job Worker (17/11/2026): `ClsDayEndJob` 00:05 giờ Việt Nam (chạy bù đúng sau downtime); `SessionCompletionJob` mỗi 5 phút kết thúc phiên đã bắt đầu khi mọi lịch hẹn ở trạng thái cuối, không đóng theo giờ. `ICoordinationExceptionReader.ListAsync(take 1..100)` liệt kê ngoại lệ điều phối (bác sĩ/phòng ban đầu ngừng hoạt động) cho trang giám sát.
+- Job Worker (17/11/2026): `ClsDayEndJob` 00:05 giờ Việt Nam (chạy bù đúng sau downtime); `SessionCompletionJob` mỗi 5 phút kết thúc phiên đã bắt đầu khi mọi lịch hẹn ở trạng thái cuối, không đóng theo giờ. `StaleVisitDayEndJob` (v0.19, recurring `scheduling-stale-visit-day-end`, cron `10 17 * * *` UTC = 00:10 giờ Việt Nam, giờ theo DB, chạy bù và chạy lặp đều đúng): vé của ngày trước ở `Waiting`/`Called`/`Deferred` → `Cancelled` (kèm audit `EndOfServiceDay`, xóa engagement/allocation của vé); vé `InProgress` giữ nguyên và ghi log cảnh báo; Encounter ngày trước không còn vé hoạt động → `Abandoned` qua `IClinicalModule.AbandonEncounterAsync` trong cùng `IUnitOfWork` (`docs/api/clinical-day-end.md`). Mỗi lượt khám một unit of work riêng, một lượt lỗi không dừng cả job. Không phát integration event, không thông báo bệnh nhân; lịch hẹn và quota không đổi. `ICoordinationExceptionReader.ListAsync(take 1..100)` liệt kê ngoại lệ điều phối (bác sĩ/phòng ban đầu ngừng hoạt động) cho trang giám sát.
 - `TicketCheckedIn(EventId, AppointmentId, PatientId, DoctorId, AssignedRoomId, ServiceDate, CheckedInAtUtc, QueueTicketId, OccurredAtUtc, OperationId?, EncounterId)`, Version 1. Encounter đã mở trong cùng transaction check-in (Q1); Clinical không nhận sự kiện này.
 
 ## 4. HTTP đã có
@@ -214,7 +214,7 @@ Bốn route chỉ map ở Development; policy `PatientOnly`. Thứ tự gọi c�
 `POST /api/scheduling/staff/appointments/{appointmentId:guid}/check-in` — `ReceptionistOnly` (kênh Staff)
 
 - Không body, không `Idempotency-Key`; idempotent tự nhiên theo `AppointmentId`. Người thực hiện lấy từ token. Tiếp tân đối chiếu giấy tờ ngoài hệ thống; API không nhận CCCD.
-- 200 `CheckInResult` (§2.2). 400 `InvalidInput`; 404 `AppointmentNotFound`; 409 `InvalidAppointmentState` | `CheckInNotOpen` | `CheckInDeadlinePassed`. Lỗi trả ProblemDetails có `code`.
+- 200 `CheckInResult` (§2.2). 400 `InvalidInput`; 404 `AppointmentNotFound`; 409 `InvalidAppointmentState` | `ActiveEncounterExists` | `CheckInNotOpen` | `CheckInDeadlinePassed`. Lỗi trả ProblemDetails có `code` và `detail` (câu tiếng Việt nêu lý do, từ v0.19).
 
 `GET /api/scheduling/staff/appointments/today?page=1&pageSize=20&doctorId=&appointmentNumber=` — `ReceptionistOnly`
 
@@ -244,7 +244,7 @@ Bốn route chỉ map ở Development; policy `PatientOnly`. Thứ tự gọi c�
 `POST /api/scheduling/staff/walk-in` — `ReceptionistOnly`, header `Idempotency-Key` (≤ 64 ký tự)
 
 - Body `{ patientId, doctorId }` (PatientId lấy từ tra cứu ở trên). Hôm nay theo giờ DB; giữ chỗ dùng chung quota 30 suất với đặt online, thu tiền mặt phí khám (Billing `Counter`), xác nhận và check-in ngay.
-- 201 `{ result: "Registered", bookingAttemptId, appointmentNumber, checkIn, receipt }`. 400 `InvalidInput`; 404 `PatientNotFound` | `DoctorNotFound` | `DayNotFound`; 409 mã giữ chỗ (`Full`, `DayClosed`, `CutoffPassed`, `AlreadyClaimed`), `InProgress`, `IdempotencyConflict`. Gửi lặp cùng khóa trả kết quả cũ.
+- 201 `{ result: "Registered", bookingAttemptId, appointmentNumber, checkIn, receipt }`. 400 `InvalidInput`; 404 `PatientNotFound` | `DoctorNotFound` | `DayNotFound`; 409 mã giữ chỗ (`Full`, `DayClosed`, `CutoffPassed`, `AlreadyClaimed`), `InProgress`, `IdempotencyConflict`, `ActiveEncounterExists` (v0.19). Lỗi có `code` và `detail` (v0.19). Gửi lặp cùng khóa trả kết quả cũ.
 
 ### 4.7 Hủy, đổi lịch và tiến trình dang dở phía bệnh nhân (W2-07, W2-04; v0.6, 17/11/2026)
 
@@ -368,3 +368,4 @@ Chỉ route và mục đích, để UI (W2-09) mock trước. Body, mã lỗi v�
 | v0.16 | 18/11/2026 | §4.6 `my-rooms` trả thêm `stations` để web chọn vị trí khi phòng có nhiều vị trí (tránh 409 `StationRequired`) |
 | v0.17 | 19/11/2026 | `displayNumber` dễ đọc ở mọi phản hồi vé (§4.6, §4.8); danh sách lịch bệnh nhân theo hồ sơ được đại diện (gồm lịch tại quầy), lịch Counter không hủy/đổi online (§4.5, §4.7) |
 | v0.18 | 06/12/2026 | Gọi số: nhóm khám đầu trước nhóm quay lại, ngưỡng 20 phút cho nhóm quay lại; station chờ người tự gọi khi có check-in hoặc vé quay lại kích hoạt; thông báo `ReturnTicketActivated` (§4.8) |
+| v0.19 | 08/12/2026 | Check-in/walk-in: mã 409 `ActiveEncounterExists` tách khỏi `InvalidAppointmentState`, lỗi có `detail` (§2.2, §4.6, §4.6a); job `StaleVisitDayEndJob` 00:10 đóng vé và lượt khám bỏ dở của ngày trước (§3) |
