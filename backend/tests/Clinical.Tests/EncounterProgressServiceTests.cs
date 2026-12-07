@@ -62,6 +62,16 @@ public sealed class EncounterProgressServiceTests
             (await Assert.ThrowsAsync<ClinicalException>(() => service.FinishConsultationAsync(abandoned.Encounter.Id, Guid.Empty, Ct))).Code);
     }
 
+    [Fact]
+    public async Task Day_end_rejects_empty_encounter_and_non_UTC_cutoff()
+    {
+        var service = new EncounterProgressService(new Store(EncounterStatus.InProgress, published: false), new Clock());
+        Assert.Equal(ClinicalErrorCode.InvalidRequest,
+            (await Assert.ThrowsAsync<ClinicalException>(() => service.AbandonAsync(Guid.Empty, Ct))).Code);
+        Assert.Equal(ClinicalErrorCode.InvalidRequest,
+            (await Assert.ThrowsAsync<ClinicalException>(() => service.FindUnfinishedBeforeAsync(DateTime.SpecifyKind(Now, DateTimeKind.Unspecified), Ct))).Code);
+    }
+
     private sealed class Clock : IDbClock
     {
         public Task<DateTime> GetUtcNowAsync(CancellationToken ct) => Task.FromResult(Now);

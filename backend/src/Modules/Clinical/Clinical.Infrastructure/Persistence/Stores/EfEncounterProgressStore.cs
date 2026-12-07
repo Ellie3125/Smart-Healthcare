@@ -11,6 +11,30 @@ namespace Clinical.Infrastructure.Persistence.Stores;
 
 public sealed class EfEncounterProgressStore(ClinicalDbContext db, AuditLogWriter audit) : IEncounterProgressStore
 {
+    public async Task<IReadOnlyList<Guid>> FindUnfinishedBeforeAsync(DateTime cutoffUtc, CancellationToken ct) =>
+        await db.Set<Encounter>().AsNoTracking().Where(e => e.CheckedInAtUtc < cutoffUtc
+            && e.Status != EncounterStatus.Completed && e.Status != EncounterStatus.Abandoned)
+            .OrderBy(e => e.CheckedInAtUtc).ThenBy(e => e.Id).Select(e => e.Id).ToListAsync(ct);
+
+    public async Task<bool> AbandonBeforeAsync(Guid encounterId, DateTime cutoffUtc, DateTime nowUtc, CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("Đóng lượt khám cần ClinicalDbContext trong IUnitOfWork của bên gọi.");
+        var encounter = await db.Set<Encounter>().FromSql($"SELECT * FROM clinical.Encounter WITH (UPDLOCK,HOLDLOCK) WHERE Id={encounterId}")
+            .AsNoTracking().SingleOrDefaultAsync(ct);
+        if (encounter is null || encounter.CheckedInAtUtc >= cutoffUtc
+            || encounter.Status is EncounterStatus.Completed or EncounterStatus.Abandoned) return false;
+        var changed = await db.Set<Encounter>().Where(e => e.Id == encounterId && e.CheckedInAtUtc < cutoffUtc
+            && e.Status != EncounterStatus.Completed && e.Status != EncounterStatus.Abandoned)
+            .ExecuteUpdateAsync(s => s.SetProperty(e => e.Status, EncounterStatus.Abandoned).SetProperty(e => e.CompletedAtUtc, nowUtc), ct);
+        if (changed == 0) return false;
+        await audit.WriteAsync(new AuditLog { Id = Guid.CreateVersion7(), TableName = "clinical.Encounter", RecordId = encounterId,
+            ActionType = ActionType.UPDATE, ChangedColumns = "Status,CompletedAtUtc", ChangeReason = "EndOfServiceDay", TimestampUtc = nowUtc,
+            OldValuesJson = JsonSerializer.Serialize(new { Status = encounter.Status.ToString() }),
+            NewValuesJson = JsonSerializer.Serialize(new { Status = "Abandoned", CompletedAtUtc = nowUtc }) }, ct);
+        return true;
+    }
+
     public async Task<Encounter?> LockAsync(Guid encounterId, CancellationToken ct)
     {
         if (db.Database.CurrentTransaction is null)
