@@ -17,6 +17,9 @@ namespace IdentityPatients.Infrastructure.Services;
 public sealed class PatientEmailVerification(IdentityPatientsDbContext db, IUnitOfWork unitOfWork,
     IDbClock clock, OutboxWriter outbox, IOptions<EmailOptions> options)
 {
+    // Email:Enabled=false: không gửi được thư nên không bắt xác nhận, tránh khóa tài khoản đăng ký bằng email.
+    internal bool IsRequired => options.Value.Enabled;
+
     internal async Task IssueAsync(AppUser user, string email, CancellationToken ct)
     {
         var now = await clock.GetUtcNowAsync(ct);
@@ -70,6 +73,9 @@ public sealed class PatientEmailVerification(IdentityPatientsDbContext db, IUnit
 
     public async Task ResendAsync(string? email, CancellationToken ct)
     {
+        if (!IsRequired)
+            return;
+
         var normalized = email?.Trim().ToLowerInvariant();
         if (string.IsNullOrEmpty(normalized) || normalized.Length > 256)
             return;

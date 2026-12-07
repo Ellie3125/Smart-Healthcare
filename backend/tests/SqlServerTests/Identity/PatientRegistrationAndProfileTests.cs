@@ -224,6 +224,7 @@ public sealed class PatientRegistrationAndProfileTests
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Configuration["Jwt:SigningKey"] = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         builder.Configuration["Jwt:Issuer"] = builder.Configuration["Jwt:Audience"] = "IdentityPatients.Tests";
+        builder.Configuration["Email:Enabled"] = "true";
         builder.Services.AddControllers().AddIdentityPatientsApi();
         builder.Services.AddProblemDetails();
         builder.Services.AddPatientRegisterRateLimiter(permitLimit: 2, window: TimeSpan.FromMinutes(1));

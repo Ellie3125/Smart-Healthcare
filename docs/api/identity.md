@@ -91,15 +91,17 @@ Request và response như trên, `role` là `Patient`.
 | Status | `code` | Khi nào |
 |---|---|---|
 | 401 | `InvalidCredentials` | Như kênh nhân viên, kể cả tài khoản nhân viên hay tài khoản phòng đăng nhập kênh này |
-| 403 | `EmailNotConfirmed` | Đúng mật khẩu và kênh bệnh nhân, nhưng tài khoản có email chưa xác nhận |
+| 403 | `EmailNotConfirmed` | Đúng mật khẩu và kênh bệnh nhân, nhưng tài khoản có email chưa xác nhận (chỉ khi `Email:Enabled=true`) |
 
 ### POST `/auth/patient/register` (công khai, rate-limit `patient-register`)
 
 Tạo `AppUser` bệnh nhân (`Patient`, không có `Staff`/`RoomAccount`), tùy chọn kèm hồ sơ `Self` (`Pending`) trong cùng transaction. Trùng `userName` / `email` / `phoneNumber` → 409; trùng CCCD ở hồ sơ `Self` → 409 thông điệp chung; vượt ngưỡng rate-limit → 429 `TooManyRequests`.
 
-Đăng ký chỉ bằng số điện thoại trả 201 với `accessToken` và `requiresEmailVerification: false`. Khi có email, API trả 201 với `requiresEmailVerification: true`, địa chỉ `email` đã chuẩn hóa và `accessToken: null`. Cả hai phản hồi đều có `userId`, `userName` và `role`.
+Đăng ký chỉ bằng số điện thoại trả 201 với `accessToken` và `requiresEmailVerification: false`. Khi có email và `Email:Enabled=true`, API trả 201 với `requiresEmailVerification: true`, địa chỉ `email` đã chuẩn hóa và `accessToken: null`. Cả hai phản hồi đều có `userId`, `userName` và `role`.
 
 ### Xác nhận email bệnh nhân
+
+Chỉ áp dụng khi `Email:Enabled=true` (biến `EMAIL_ENABLED`, mặc định `false`). Khi tắt, đăng ký bằng email trả `accessToken` ngay như đăng ký bằng số điện thoại, đăng nhập không trả `EmailNotConfirmed` và yêu cầu gửi lại không tạo thư. `EmailConfirmed` vẫn là `false`, nên khi bật lại các tài khoản này phải xác nhận email.
 
 Hai endpoint này công khai để bệnh nhân có thể xác nhận địa chỉ và xin liên kết mới trước khi được cấp JWT.
 
