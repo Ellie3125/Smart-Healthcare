@@ -92,9 +92,59 @@ public sealed class PatientJourneyQueueContextTests
     }
 
     [Theory]
-    [InlineData("VerificationStatus=N'Pending'")]
+    [InlineData("Pending", false, HttpStatusCode.Forbidden, "PROFILE_PENDING_VERIFICATION", "Hồ sơ đang chờ tiếp tân xác minh. Vui lòng đến quầy tiếp nhận để được xác minh.")]
+    [InlineData("Pending", true, HttpStatusCode.Forbidden, "PROFILE_PENDING_VERIFICATION", "Hồ sơ đang chờ tiếp tân xác minh. Vui lòng đến quầy tiếp nhận để được xác minh.")]
+    [InlineData("Rejected", false, HttpStatusCode.NotFound, "SelfProfileRejected", "Hồ sơ chính chủ đã bị từ chối xác minh. Vui lòng liên hệ quầy tiếp nhận.")]
+    [InlineData("Rejected", true, HttpStatusCode.NotFound, "SelfProfileRejected", "Hồ sơ chính chủ đã bị từ chối xác minh. Vui lòng liên hệ quầy tiếp nhận.")]
+    public async Task Self_profile_verification_failures_have_specific_code_and_detail(string status, bool explicitProfile,
+        HttpStatusCode expectedStatus, string code, string detail)
+    {
+        await using var f = await JourneyHost.CreateAsync(); using var client = f.Client();
+        await f.Db.QueryAsync($"UPDATE [identity].PatientRepresentative SET VerificationStatus=N'{status}' WHERE Id='{f.SelfLink}'");
+        using var response = await client.GetAsync(Route + (explicitProfile ? "?patientProfileId=" + f.Patient : ""), Ct);
+        Assert.Equal(expectedStatus, response.StatusCode);
+        Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal(code, json.GetProperty("code").GetString());
+        Assert.Equal(detail, json.GetProperty("detail").GetString());
+        Assert.False(json.TryGetProperty("steps", out _));
+    }
+
+    [Fact]
+    public async Task Missing_self_has_specific_code_without_selecting_a_relative()
+    {
+        await using var f = await JourneyHost.CreateAsync(); using var client = f.Client();
+        await f.Db.QueryAsync($"UPDATE [identity].PatientRepresentative SET Relationship=N'Parent' WHERE Id='{f.SelfLink}'");
+        using var response = await client.GetAsync(Route, Ct);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal("SelfProfileNotFound", json.GetProperty("code").GetString());
+        Assert.Equal("Tài khoản chưa có hồ sơ chính chủ. Vui lòng tạo hồ sơ hoặc liên hệ quầy tiếp nhận.", json.GetProperty("detail").GetString());
+    }
+
+    [Theory]
+    [InlineData("Pending")]
+    [InlineData("Rejected")]
+    public async Task Self_verification_reason_is_not_disclosed_to_foreign_or_disabled_accounts(string status)
+    {
+        await using var f = await JourneyHost.CreateAsync(); using var client = f.Client();
+        await f.Db.QueryAsync($"UPDATE [identity].PatientRepresentative SET VerificationStatus=N'{status}' WHERE Id='{f.SelfLink}'");
+        await f.Db.InsertAsync("identity.PatientRepresentative", new { AppUserId = f.Actor, PatientId = f.OtherPatient,
+            Relationship = "Parent", VerificationStatus = status, IsActive = true });
+        using var relative = await client.GetAsync(Route + "?patientProfileId=" + f.OtherPatient, Ct);
+        Assert.Equal(HttpStatusCode.NotFound, relative.StatusCode);
+        Assert.Equal("NotFound", (await relative.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("code").GetString());
+        await f.Db.QueryAsync($"UPDATE [identity].AppUser SET IsActive=0 WHERE Id='{f.Actor}'");
+        foreach (var suffix in new[] { "", "?patientProfileId=" + f.Patient })
+        {
+            using var response = await client.GetAsync(Route + suffix, Ct);
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+            Assert.Equal("NotFound", (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("code").GetString());
+        }
+    }
+
+    [Theory]
     [InlineData("IsActive=0")]
-    [InlineData("VerificationStatus=N'Rejected'")]
     [InlineData("VerificationStatus=N'Revoked'")]
     public async Task Unverified_or_revoked_link_cannot_read_journey(string change)
     {
