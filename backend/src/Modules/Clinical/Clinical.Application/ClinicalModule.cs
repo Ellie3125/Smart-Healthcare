@@ -12,6 +12,12 @@ public sealed class ClinicalModule(
     Func<Results.ClsLifecycleService>? clsLifecycle = null,
     Func<Encounters.EncounterProgressService>? encounterProgress = null, Reports.IClinicalReportReader? reports = null) : IClinicalModule
 {
+    public Task<IReadOnlyList<Guid>> FindUnfinishedEncounterIdsBeforeAsync(DateTime cutoffUtc, CancellationToken ct = default) =>
+        (encounterProgress ?? throw new NotSupportedException("Host chưa đăng ký tiến trình lượt khám."))().FindUnfinishedBeforeAsync(cutoffUtc, ct);
+
+    public Task<bool> AbandonEncounterAsync(Guid encounterId, CancellationToken ct = default) =>
+        (encounterProgress ?? throw new NotSupportedException("Host chưa đăng ký tiến trình lượt khám."))().AbandonAsync(encounterId, ct);
+
     public async Task<IReadOnlyList<EncounterDiagnosisDto>> GetPublishedDiagnosesAsync(Guid encounterId, CancellationToken ct = default)
     {
         if (encounterId == Guid.Empty)

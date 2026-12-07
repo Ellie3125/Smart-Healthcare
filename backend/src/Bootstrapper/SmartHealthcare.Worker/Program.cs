@@ -43,6 +43,10 @@ host.Services.GetRequiredService<IRecurringJobManager>().AddOrUpdate<PaymentReco
 host.Services.GetRequiredService<IRecurringJobManager>().AddOrUpdate<Scheduling.Infrastructure.Queues.ClsDayEndJob>(
     "scheduling-cls-day-end", job => job.RunAsync(CancellationToken.None), "5 17 * * *");
 
+// 17:10 UTC = 00:10 giờ Việt Nam, sau job CLS; tự tính ngày DB để chạy bù và chạy lặp.
+host.Services.GetRequiredService<IRecurringJobManager>().AddOrUpdate<Scheduling.Infrastructure.Queues.StaleVisitDayEndJob>(
+    "scheduling-stale-visit-day-end", job => job.RunAsync(CancellationToken.None), "10 17 * * *");
+
 // Kết thúc phiên khám theo trạng thái cuối của lịch hẹn (W3-07); không tự đóng theo giờ.
 host.Services.GetRequiredService<IRecurringJobManager>().AddOrUpdate<Scheduling.Infrastructure.Sessions.SessionCompletionJob>(
     "scheduling-session-completion", job => job.RunAsync(CancellationToken.None), "*/5 * * * *");

@@ -7,6 +7,9 @@ namespace Clinical.Application.Encounters;
 
 public interface IEncounterProgressStore
 {
+    Task<IReadOnlyList<Guid>> FindUnfinishedBeforeAsync(DateTime cutoffUtc, CancellationToken ct) => throw new NotSupportedException();
+    Task<bool> AbandonBeforeAsync(Guid encounterId, DateTime cutoffUtc, DateTime nowUtc, CancellationToken ct) => throw new NotSupportedException();
+
     /// <summary>Khóa Encounter (UPDLOCK) trong transaction của bên gọi, trả bản đang theo dõi để cập nhật.</summary>
     Task<Encounter?> LockAsync(Guid encounterId, CancellationToken ct);
     Task<bool> IsRecordPublishedAsync(Guid encounterId, CancellationToken ct);
@@ -21,6 +24,22 @@ public interface IEncounterProgressStore
 /// </summary>
 public sealed class EncounterProgressService(IEncounterProgressStore store, IDbClock clock)
 {
+    public Task<IReadOnlyList<Guid>> FindUnfinishedBeforeAsync(DateTime cutoffUtc, CancellationToken ct)
+    {
+        if (cutoffUtc.Kind != DateTimeKind.Utc)
+            throw new ClinicalException(ClinicalErrorCode.InvalidRequest, "Mốc đóng lượt khám phải là UTC.");
+        return store.FindUnfinishedBeforeAsync(cutoffUtc, ct);
+    }
+
+    public async Task<bool> AbandonAsync(Guid encounterId, CancellationToken ct)
+    {
+        if (encounterId == Guid.Empty)
+            throw new ClinicalException(ClinicalErrorCode.InvalidRequest, "EncounterId không được rỗng.");
+        var now = await clock.GetUtcNowAsync(ct);
+        var cutoff = DateTime.SpecifyKind(now.AddHours(7).Date.AddHours(-7), DateTimeKind.Utc);
+        return await store.AbandonBeforeAsync(encounterId, cutoff, now, ct);
+    }
+
     public async Task StartReturnVisitAsync(Guid encounterId, Guid performedByUserId, CancellationToken ct)
     {
         var encounter = await LockAsync(encounterId, performedByUserId, ct);

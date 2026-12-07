@@ -44,6 +44,7 @@ public static class WorkerServices
         return services
             .AddSharedInfrastructure(connectionString)
             .AddSchedulingInfrastructure(connectionString)
+            .AddScoped<Scheduling.Infrastructure.Queues.StaleVisitDayEndJob>()
             .AddNotificationsInfrastructure(connectionString)
             // Sau Notifications: handler chạy theo thứ tự đăng ký, thông báo vé quay lại đi trước lệnh tự gọi (QUE-001).
             .AddSchedulingAutoCall()
