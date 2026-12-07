@@ -23,7 +23,18 @@ internal static class PatientJourneyEndpoints
             patient = id;
         }
         request.HttpContext.Response.Headers.CacheControl = "no-store";
-        var result = await service.ReadAsync(actor, patient, ct);
-        return result is null ? Results.Problem(statusCode: 404, title: "Không tìm thấy hồ sơ.", extensions: new Dictionary<string, object?> { ["code"] = "NotFound" }) : Results.Ok(result);
+        try
+        {
+            var result = await service.ReadAsync(actor, patient, ct);
+            return result is null ? Results.Problem(statusCode: 404, title: "Không tìm thấy hồ sơ.",
+                detail: "Không tìm thấy hồ sơ hoặc bạn không có quyền xem hành trình của hồ sơ này.",
+                extensions: new Dictionary<string, object?> { ["code"] = "NotFound" }) : Results.Ok(result);
+        }
+        catch (PatientJourneyException e)
+        {
+            var pending = e.Code == PatientJourneyError.PendingVerification;
+            return Results.Problem(statusCode: pending ? 403 : 404, title: "Không thể xem hành trình hôm nay.", detail: e.Message,
+                extensions: new Dictionary<string, object?> { ["code"] = pending ? "PROFILE_PENDING_VERIFICATION" : e.Code.ToString() });
+        }
     }
 }

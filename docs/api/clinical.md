@@ -1,6 +1,6 @@
 # Contract Clinical
 
-- contract_version: v0.8 Draft, 18/11/2026 (gộp v0.5 bệnh án và vòng đời/kết quả CLS với v0.3 chỉ định CLS).
+- contract_version: v0.9 Draft, 08/12/2026 (gộp v0.5 bệnh án và vòng đời/kết quả CLS với v0.3 chỉ định CLS).
 - Phạm vi bản này: nhập sinh hiệu; bệnh án bác sĩ draft/publish/amend và lịch sử (PR #141); tạo đợt chỉ định CLS; Start/Finish CLS, xác minh vé thật, draft/publish kết quả và quyền đọc nội dung CLS. Không sửa luồng tiền Billing hoặc schema.
 - Căn cứ: giao việc CLN-01 ngày 17/11/2026; ERD v2.4 với bổ sung RespiratoryRate/NurseNote qua PR #123; Phạm vi nghiệp vụ v2.12; Giải pháp kỹ thuật v2.14; conventions.md.
 - Trạng thái tích hợp: map trong `MapClinicalEndpoints`, cả Production và Development. `IdentityNurseStaffDirectory` gọi reader `GetActiveStaffAsync` đã có qua PR #126, chỉ nhận StaffType=Nurse. HTTP test có cả directory giả để cô lập transport và luồng Production với Identity/Clinical/audit/idempotency trên SQL Server thật.
@@ -301,7 +301,18 @@ Không tạo route thứ hai cho các command. GET doctor/room queue hiện có 
 
 GET `/api/clinical/patient/today-journey?patientProfileId=<guid>` dùng PatientOnly/Patient, Cache-Control:no-store. Query optional; nếu có phải đúng một Guid khác rỗng. Sai query400 InvalidInput; ẩn danh/actorJWT không phải Guid hợp lệ401; sai role/kênh403.
 
-Identity reader chỉ trả PatientId/FullName sau quyền ClinicalRecords hiện có: AppUser active thuộc kênh Patient (không Staff/RoomAccount), liên kết active và Verified. Explicit profile không có quyền/không tồn tại/Pending/Rejected/Revoked hoặc tài khoản inactive trả404 NotFound. Không truyền profile thì cần đúng một hồ sơ Self active/Verified; thiếu hoặc nhiềuSelf hợp lệ trả404, không tự lấy hồ sơ người thân. Không đổi schema/auth/token. Reader này được trưởng nhóm cho phép riêng trong phiên.
+Identity reader chỉ trả PatientId/FullName sau quyền ClinicalRecords hiện có: AppUser active thuộc kênh Patient (không Staff/RoomAccount), liên kết active và Verified. Không truyền profile thì cần đúng một hồ sơ Self active (xét mọi trạng thái xác minh), không tự lấy hồ sơ người thân. Identity báo trạng thái qua PatientJourneyException trong contract, trước khi Clinical đọc Encounter/queues/Billing; không truy vấn chéo schema. Không đổi schema/auth/token.
+
+Bổ sung v0.9 (08/12/2026), mọi lỗi dưới đây có `detail` tiếng Việt và `Cache-Control: no-store`:
+
+| Trường hợp | HTTP | code | detail |
+| --- | --- | --- | --- |
+| Self active của chính tài khoản còn Pending, bỏ trống query hoặc chọn đúng Self | 403 | PROFILE_PENDING_VERIFICATION | Hồ sơ đang chờ tiếp tân xác minh. Vui lòng đến quầy tiếp nhận để được xác minh. |
+| Bỏ trống query nhưng không có Self active | 404 | SelfProfileNotFound | Tài khoản chưa có hồ sơ chính chủ. Vui lòng tạo hồ sơ hoặc liên hệ quầy tiếp nhận. |
+| Self active của chính tài khoản bị Rejected, mặc định hoặc chọn đúng Self | 404 | SelfProfileRejected | Hồ sơ chính chủ đã bị từ chối xác minh. Vui lòng liên hệ quầy tiếp nhận. |
+| Explicit profile không tồn tại/không thuộc quyền; hồ sơ người thân chưa Verified; Self Revoked; account inactive/Staff/RoomAccount; mặc định có nhiều Self active | 404 | NotFound | Không tìm thấy hồ sơ hoặc bạn không có quyền xem hành trình của hồ sơ này. |
+
+Self Verified và người thân explicit Verified giữ response 200 hiện hành. Trạng thái hồ sơ của tài khoản khác không được tiết lộ. Backend trước thay đổi chưa có endpoint nào trả PROFILE_PENDING_VERIFICATION; 403 biểu thị liên kết chưa đủ quyền ClinicalRecords.
 
 Response200 khớp TodayJourneyDto:
 `{patientProfileId,patientName,serviceDate,appointmentId?,encounterStatus?,currentCallText?,unpaidClsCount,steps:[{id,title,location,status,queueNumber?,updatedAt?,displayNumber?,resultStatus?,detail?}]}`. Các field nullable trảnull khi chưa có. serviceDate yyyy-MM-dd theo DBclock GMT+7; thời điểm UTC ISO8601Z.
