@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Reflection;
+using System.Text.Json;
+using Scheduling.Contracts;
 using Billing.Contracts;
 using IdentityPatients.Contracts;
 using Microsoft.Extensions.DependencyInjection;
@@ -11,6 +13,7 @@ using Scheduling.Application.Holds;
 using Scheduling.Application.WalkIn;
 using Shared.Abstractions;
 using Xunit;
+using Microsoft.AspNetCore.Builder;
 
 namespace Scheduling.Tests;
 
@@ -20,17 +23,7 @@ public sealed class WalkInEndpointTests
     public async Task WalkIn_requires_receptionist_staff_and_valid_ids_and_idempotency_header()
     {
         var ct = TestContext.Current.CancellationToken;
-        var builder = SchedulingEndpointTestSetup.CreateBuilder();
-        builder.Services.AddScoped<BookingAttemptService>().AddScoped<HoldService>()
-            .AddSingleton(DispatchProxy.Create<IBookingAttemptStore, CheckInTestServices.UnusedContract>())
-            .AddSingleton(DispatchProxy.Create<IHoldStore, CheckInTestServices.UnusedContract>())
-            .AddSingleton(DispatchProxy.Create<IBookingPaymentStore, CheckInTestServices.UnusedContract>())
-            .AddSingleton(DispatchProxy.Create<ICounterExamFeeCollector, CheckInTestServices.UnusedContract>())
-            .AddSingleton(DispatchProxy.Create<IWalkInStore, CheckInTestServices.UnusedContract>())
-            .AddSingleton(DispatchProxy.Create<IIntegrationEventHandler<PaymentVerified>, CheckInTestServices.UnusedContract>())
-            .AddSingleton(DispatchProxy.Create<IIdempotencyStore, CheckInTestServices.UnusedContract>())
-            .AddSingleton(DispatchProxy.Create<IOperationTracker, CheckInTestServices.UnusedContract>())
-            .AddSingleton(DispatchProxy.Create<IWalkInPatientDirectory, CheckInTestServices.UnusedContract>());
+        var builder = CreateWalkInBuilder();
         await using var app = builder.Build();
         app.MapSchedulingWalkInEndpoints();
         await app.StartAsync(ct);
@@ -87,6 +80,48 @@ public sealed class WalkInEndpointTests
         var found = await client.GetFromJsonAsync<List<ReceptionPatientDto>>(route, ct);
         Assert.Equal(patient, Assert.Single(found!));
         Assert.Equal("0912345678", ReceptionIdentity.LastKeyword);
+    }
+
+    [Fact]
+    public async Task WalkIn_preserves_scheduling_exception_code_and_detail()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var builder = CreateWalkInBuilder();
+        builder.Services.AddSingleton(DispatchProxy.Create<IIdempotencyStore, FailingIdempotency>());
+        await using var app = builder.Build();
+        app.MapSchedulingWalkInEndpoints();
+        await app.StartAsync(ct);
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        SchedulingEndpointTestSetup.Authorize(client, app.Configuration, Roles.Receptionist);
+        client.DefaultRequestHeaders.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
+        using var response = await client.PostAsJsonAsync("/api/scheduling/staff/walk-in",
+            new { PatientId = Guid.NewGuid(), DoctorId = Guid.NewGuid() }, ct);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+        Assert.Equal("InvalidAppointmentState", json.RootElement.GetProperty("code").GetString());
+        Assert.Equal("Lý do nghiệp vụ cụ thể.", json.RootElement.GetProperty("detail").GetString());
+    }
+
+    public class FailingIdempotency : DispatchProxy
+    {
+        protected override object? Invoke(MethodInfo? method, object?[]? args) =>
+            throw new SchedulingException(SchedulingErrorCode.InvalidAppointmentState, "Lý do nghiệp vụ cụ thể.");
+    }
+
+    private static WebApplicationBuilder CreateWalkInBuilder()
+    {
+        var builder = SchedulingEndpointTestSetup.CreateBuilder();
+        builder.Services.AddScoped<BookingAttemptService>().AddScoped<HoldService>()
+            .AddSingleton(DispatchProxy.Create<IBookingAttemptStore, CheckInTestServices.UnusedContract>())
+            .AddSingleton(DispatchProxy.Create<IHoldStore, CheckInTestServices.UnusedContract>())
+            .AddSingleton(DispatchProxy.Create<IBookingPaymentStore, CheckInTestServices.UnusedContract>())
+            .AddSingleton(DispatchProxy.Create<ICounterExamFeeCollector, CheckInTestServices.UnusedContract>())
+            .AddSingleton(DispatchProxy.Create<IWalkInStore, CheckInTestServices.UnusedContract>())
+            .AddSingleton(DispatchProxy.Create<IIntegrationEventHandler<PaymentVerified>, CheckInTestServices.UnusedContract>())
+            .AddSingleton(DispatchProxy.Create<IIdempotencyStore, CheckInTestServices.UnusedContract>())
+            .AddSingleton(DispatchProxy.Create<IOperationTracker, CheckInTestServices.UnusedContract>())
+            .AddSingleton(DispatchProxy.Create<IWalkInPatientDirectory, CheckInTestServices.UnusedContract>());
+        return builder;
     }
 
     /// <summary>Identity giả: chỉ trả lời tra cứu của tiếp tân.</summary>
