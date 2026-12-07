@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { apiClient } from "../../api/client";
 import { receptionApi } from "../../api/receptionApi";
+import { ApiHttpError } from "../../shared/lib/errors";
 import {
   PagedResult,
   VerificationDetailDto,
@@ -100,20 +101,38 @@ export const ReceptionPage: React.FC = () => {
         setTodaySuccess(`Check-in thành công! Cấp số thứ tự khám: ${res.sequenceNumber} (Mã vé: ${res.ticketNumber})`);
       }
       await fetchTodayAppointments();
-    } catch (err: any) {
-      const code = err?.response?.data?.code || err?.code;
+    } catch (err: unknown) {
+      const problem =
+        err instanceof ApiHttpError
+          ? err.problem
+          : (err as { response?: { data?: { code?: string; detail?: string; title?: string } } })?.response?.data;
+      const rawCode =
+        problem?.code ||
+        (err instanceof ApiHttpError ? err.code : (err as { code?: string })?.code) ||
+        "";
+      const code = rawCode.trim().toUpperCase();
+      const detail = problem?.detail?.trim() || "";
+      const title = problem?.title?.trim() || "";
+
       let msg = "Lỗi khi thực hiện check-in.";
-      if (code === "CheckInDeadlinePassed") {
-        msg = "Đã quá hạn tiếp nhận (CheckInDeadline). Bệnh nhân bị tính vắng mặt, vui lòng liên hệ quầy xử lý ngoại lệ.";
-      } else if (code === "CheckInNotOpen") {
-        msg = "Chưa tới ngày khám bệnh theo giờ Việt Nam.";
-      } else if (code === "InvalidAppointmentState") {
-        msg = "Lịch hẹn ở trạng thái không thể tiếp nhận (đã hoàn thành hoặc đã bị hủy).";
-      } else if (code === "AppointmentNotFound") {
-        msg = "Không tìm thấy thông tin lịch hẹn trên hệ thống.";
-      } else if (err?.response?.data?.detail) {
-        msg = err.response.data.detail;
-      } else if (err?.message) {
+      if (code === "ACTIVEENCOUNTEREXISTS" || code === "ACTIVE_ENCOUNTER_EXISTS") {
+        msg =
+          "Bệnh nhân đang có lượt khám chưa kết thúc (còn phòng khám/cận lâm sàng chưa xong). Phải hoàn tất lượt đó trước khi tiếp nhận lịch khác.";
+      } else if (code === "CHECKINDEADLINEPASSED" || code === "CHECKIN_DEADLINE_PASSED") {
+        msg =
+          detail ||
+          "Đã quá hạn tiếp nhận (CheckInDeadline). Bệnh nhân bị tính vắng mặt, vui lòng liên hệ quầy xử lý ngoại lệ.";
+      } else if (code === "CHECKINNOTOPEN" || code === "CHECKIN_NOT_OPEN") {
+        msg = detail || "Chưa tới ngày khám bệnh theo giờ Việt Nam.";
+      } else if (code === "INVALIDAPPOINTMENTSTATE" || code === "INVALID_APPOINTMENT_STATE") {
+        msg = detail || "Lịch hẹn ở trạng thái không thể tiếp nhận.";
+      } else if (code === "APPOINTMENTNOTFOUND" || code === "APPOINTMENT_NOT_FOUND") {
+        msg = detail || "Không tìm thấy thông tin lịch hẹn trên hệ thống.";
+      } else if (detail) {
+        msg = detail;
+      } else if (title) {
+        msg = title;
+      } else if (err instanceof Error && err.message) {
         msg = err.message;
       }
       setTodayError(msg);

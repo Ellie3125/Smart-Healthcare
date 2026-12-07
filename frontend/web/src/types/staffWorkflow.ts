@@ -302,7 +302,6 @@ export interface DoctorEncounterWorkspaceDto {
   followUpInstruction: string;
   clsOrders: DoctorClsResultView[];
   prescriptionItems: DoctorPrescriptionRow[];
-  amendmentHistory: { version: number; amendedAt: string; summaryDiff: string }[];
 }
 
 // CLS Room DTOs

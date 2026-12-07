@@ -11,6 +11,7 @@ import { DoctorDayQuotasPage } from '../pages/admin/DoctorDayQuotasPage';
 import { PaymentReconcilePage } from '../pages/admin/PaymentReconcilePage';
 import { AuditLogsPage } from '../pages/admin/AuditLogsPage';
 import { ReceptionCheckInPage } from '../pages/reception/ReceptionCheckInPage';
+import { ReceptionPage } from '../pages/reception/ReceptionPage';
 import { ReceptionCashierPage } from '../pages/reception/ReceptionCashierPage';
 import { ReceptionCancelPage } from '../pages/reception/ReceptionCancelPage';
 import { ReceptionShiftReconcilePage } from '../pages/reception/ReceptionShiftReconcilePage';
@@ -462,5 +463,83 @@ describe('Staff Web', () => {
 
     const result = await clinicalStaffApi.callNextDoctorPatient('Initial');
     expect(result).toEqual({ encounterId: '', ticketNumber: 'PK01-099' });
+  });
+
+  it('UI-005: ReceptionPage check-in shows ActiveEncounterExists and InvalidAppointmentState server detail clearly', async () => {
+    renderStaff(<ReceptionPage />, ['/reception']);
+    fireEvent.click(screen.getByRole('button', { name: /Tiếp đón khám bệnh/i }));
+
+    const checkboxes = await screen.findAllByRole('checkbox');
+    fireEvent.click(checkboxes[0]);
+
+    // 409 ActiveEncounterExists
+    staffApiMock.override('POST', '/api/scheduling/staff/appointments/:id/check-in', () => ({
+      status: 409,
+      data: { code: 'ActiveEncounterExists', title: 'Không thể xử lý lịch hẹn.' },
+    }));
+    fireEvent.click(screen.getAllByRole('button', { name: /Xác nhận Check-in/i })[0]);
+    expect(
+      await screen.findByText(
+        /Bệnh nhân đang có lượt khám chưa kết thúc \(còn phòng khám\/cận lâm sàng chưa xong\)\. Phải hoàn tất lượt đó trước khi tiếp nhận lịch khác\./i,
+      ),
+    ).toBeInTheDocument();
+
+    // 409 InvalidAppointmentState có detail -> hiện đúng detail
+    staffApiMock.override('POST', '/api/scheduling/staff/appointments/:id/check-in', () => ({
+      status: 409,
+      data: {
+        code: 'InvalidAppointmentState',
+        title: 'Không thể xử lý lịch hẹn.',
+        detail: 'Lịch hẹn đã bị hủy lúc 08:00 sáng nay.',
+      },
+    }));
+    fireEvent.click(screen.getAllByRole('button', { name: /Xác nhận Check-in/i })[0]);
+    expect(await screen.findByText('Lịch hẹn đã bị hủy lúc 08:00 sáng nay.')).toBeInTheDocument();
+
+    // Mã lạ không có detail -> hiện title
+    staffApiMock.override('POST', '/api/scheduling/staff/appointments/:id/check-in', () => ({
+      status: 409,
+      data: { code: 'CustomCheckInError', title: 'Lý do cụ thể từ server' },
+    }));
+    fireEvent.click(screen.getAllByRole('button', { name: /Xác nhận Check-in/i })[0]);
+    expect(await screen.findByText('Lý do cụ thể từ server')).toBeInTheDocument();
+  });
+
+  it('UI-005: DoctorPage removes Lịch sử bổ sung and Backend chưa có API kê đơn, shows Đơn thuốc only when encounter has prescriptions', async () => {
+    // 1. Lượt không có đơn thuốc: ẩn tab Đơn thuốc và Lịch sử bổ sung
+    renderStaff(<DoctorPage />);
+    expect(await screen.findByRole('tab', { name: /Khám & ICD-10/i })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Lịch sử bổ sung/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Kê đơn thuốc/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Đơn thuốc/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Backend chưa có API kê đơn/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Chưa có bổ sung nào sau phát hành/i)).not.toBeInTheDocument();
+
+    // 2. Lượt có đơn thuốc: hiện tab Đơn thuốc (chỉ xem), giữ banner info, không có banner warning
+    staffApiMock.override('GET', '/api/clinical/staff/doctor/encounters/:encounterId/prescriptions', () => ({
+      data: [
+        {
+          items: [
+            {
+              medicationId: 'drug-1',
+              medicationNameSnapshot: 'Amlodipin 5mg',
+              activeIngredientSnapshot: 'Amlodipine',
+              dosage: '1 viên/lần',
+              frequency: '1 lần/ngày',
+              durationDays: 30,
+              quantity: 30,
+              usageInstructions: 'Uống buổi sáng',
+            },
+          ],
+        },
+      ],
+    }));
+
+    renderStaff(<DoctorPage />);
+    const rxTab = await screen.findByRole('tab', { name: /Đơn thuốc/i });
+    fireEvent.click(rxTab);
+    expect(await screen.findByText(/Amlodipin 5mg \(Amlodipine\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Hệ thống chỉ lập đơn, không bán hay cấp phát thuốc/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Backend chưa có API kê đơn/i)).not.toBeInTheDocument();
   });
 });

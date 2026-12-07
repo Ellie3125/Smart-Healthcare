@@ -7,7 +7,6 @@ import {
   Button,
   Card,
   ConfirmDialog,
-  DateTimeText,
   Dialog,
   ErrorState,
   FormField,
@@ -44,7 +43,7 @@ export const DoctorPage: React.FC = () => {
   const { pushToast } = useToast();
   const [activeEncounterId, setActiveEncounterId] = useState<string>('');
   const [awaitingAutoCall, setAwaitingAutoCall] = useState(false);
-  const [tab, setTab] = useState<'exam' | 'cls' | 'rx' | 'amend'>('exam');
+  const [tab, setTab] = useState<'exam' | 'cls' | 'rx'>('exam');
   const [draft, setDraft] = useState<DoctorEncounterWorkspaceDto | null>(null);
   const [draftSavedHint, setDraftSavedHint] = useState<string>('');
   // Chưa có danh mục ICD-10 chuẩn: nhập tay mã + tên, kiểm định dạng như backend.
@@ -299,6 +298,13 @@ export const DoctorPage: React.FC = () => {
   };
 
   const isPublished = draft?.status === 'Published' || draft?.status === 'Amended';
+  const hasPrescriptions = (draft?.prescriptionItems.length ?? 0) > 0;
+
+  useEffect(() => {
+    if (tab === 'rx' && !hasPrescriptions) {
+      setTab('exam');
+    }
+  }, [tab, hasPrescriptions]);
 
   return (
     <div className="space-y-5">
@@ -425,8 +431,9 @@ export const DoctorPage: React.FC = () => {
             tabs={[
               { id: 'exam', label: 'Khám & ICD-10' },
               { id: 'cls', label: 'Chỉ định & KQ CLS', count: draft.clsOrders.length },
-              { id: 'rx', label: 'Kê đơn thuốc', count: draft.prescriptionItems.length },
-              { id: 'amend', label: 'Lịch sử bổ sung', count: draft.amendmentHistory.length },
+              ...(hasPrescriptions
+                ? [{ id: 'rx', label: 'Đơn thuốc', count: draft.prescriptionItems.length }]
+                : []),
             ]}
           />
 
@@ -596,13 +603,10 @@ export const DoctorPage: React.FC = () => {
             </div>
           ) : null}
 
-          {tab === 'rx' ? (
+          {tab === 'rx' && hasPrescriptions ? (
             <div className="mt-4 space-y-4">
               <Banner tone="info">
                 Hệ thống chỉ lập đơn, không bán hay cấp phát thuốc — Chỉ hiển thị hoạt chất y khoa chuẩn.
-              </Banner>
-              <Banner tone="warning" title="Chưa lưu được đơn thuốc trên hệ thống">
-                Backend chưa có API kê đơn; mục này chỉ hiển thị đơn đã có của lượt khám.
               </Banner>
 
               <div className="space-y-2">
@@ -616,23 +620,6 @@ export const DoctorPage: React.FC = () => {
                   </div>
                 ))}
               </div>
-            </div>
-          ) : null}
-
-          {tab === 'amend' ? (
-            <div className="mt-4 space-y-3">
-              {draft.amendmentHistory.length === 0 ? (
-                <p className="text-xs text-on-surface-variant">Chưa có bổ sung nào sau phát hành.</p>
-              ) : (
-                draft.amendmentHistory.map((h) => (
-                  <div key={h.version} className="rounded-xl border-l-4 border-l-[#f59e0b] bg-[#fef3c7]/50 p-3.5 text-xs">
-                    <p className="font-semibold text-on-surface">
-                      Phiên bản v{h.version} • <DateTimeText value={h.amendedAt} />
-                    </p>
-                    <p className="mt-1 font-mono text-on-surface">{h.summaryDiff}</p>
-                  </div>
-                ))
-              )}
             </div>
           ) : null}
         </Card>
