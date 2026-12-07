@@ -22,7 +22,7 @@ internal sealed class LiveIdentity : IAsyncDisposable
 
     public string ConnectionString { get; }
 
-    public static LiveIdentity Create()
+    public static LiveIdentity Create(Action<IServiceCollection>? configure = null)
     {
         var connectionString = TestDatabase.RequiredConnectionString();
         var services = new ServiceCollection();
@@ -30,6 +30,7 @@ internal sealed class LiveIdentity : IAsyncDisposable
         services.AddSharedInfrastructure(connectionString)
             .AddIdentityPatientsInfrastructure(connectionString)
             .AddUnitOfWorkParticipant<IdentityPatientsDbContext>();
+        configure?.Invoke(services);
         return new LiveIdentity(connectionString, services.BuildServiceProvider());
     }
 

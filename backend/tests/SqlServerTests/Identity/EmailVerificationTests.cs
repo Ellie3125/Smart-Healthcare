@@ -69,11 +69,11 @@ public sealed class EmailVerificationTests
         public string GenerateAccessToken(AppUser user, string role, string channel, Guid? doctorId = null, Guid? roomId = null) => "jwt";
     }
 
-    private static AuthService Auth(IdentityTestHost host, Clock clock)
+    private static AuthService Auth(IdentityTestHost host, Clock clock, bool enabled = true)
     {
         var uow = host.Get<IUnitOfWork>();
         var verification = new PatientEmailVerification(host.Context, uow, clock, host.Get<OutboxWriter>(),
-            Options.Create(new EmailOptions { FrontendBaseUrl = "https://patient.example" }));
+            Options.Create(new EmailOptions { Enabled = enabled, FrontendBaseUrl = "https://patient.example" }));
         return new AuthService(host.Context, new FakeTokens(), uow, host.Get<AuditLogWriter>(), verification);
     }
 
@@ -171,7 +171,7 @@ public sealed class EmailVerificationTests
     public async Task Concurrent_resends_issue_one_link_and_concurrent_verifications_consume_it_once()
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var live = LiveIdentity.Create();
+        await using var live = LiveIdentity.Create(services => services.Configure<EmailOptions>(o => o.Enabled = true));
         await using var scope = live.Scope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityPatients.Infrastructure.Persistence.IdentityPatientsDbContext>();
         var user = db.AddUser(Roles.Patient);
@@ -196,6 +196,29 @@ public sealed class EmailVerificationTests
             return result.StatusCode;
         }
         Assert.Equal(new[] { 204, 400 }, (await Task.WhenAll(Verify(), Verify())).Order());
+    }
+
+    [Fact]
+    public async Task Disabled_email_skips_verification_and_allows_login()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await IdentityTestHost.OpenAsync();
+        var clock = new Clock();
+        var auth = Auth(host, clock, enabled: false);
+        var name = IdentityTestData.Unique("noverify");
+        var email = name + "@example.com";
+        var registration = await auth.RegisterPatientAsync(new(name, email, null, IdentityTestData.Password), ct);
+        Assert.False(registration.Value!.RequiresEmailVerification);
+        Assert.Equal("jwt", registration.Value.AccessToken);
+        var login = new LoginRequest(name, IdentityTestData.Password);
+        Assert.True((await auth.LoginPatientAsync(login, ct)).IsSuccess);
+
+        await auth.ResendVerificationAsync(email, ct);
+        Assert.False(await host.Context.EmailVerificationTokens.AnyAsync(t => t.AppUserId == registration.Value.UserId, ct));
+        Assert.False(await host.Get<SharedDbContext>().Set<OutboxMessage>().AnyAsync(o => o.AggregateId == registration.Value.UserId, ct));
+
+        // Bật lại: email chưa từng xác nhận nên phải xác nhận trước khi đăng nhập tiếp.
+        Assert.Equal("EmailNotConfirmed", (await Auth(host, clock).LoginPatientAsync(login, ct)).ErrorCode);
     }
 
     [Fact]
