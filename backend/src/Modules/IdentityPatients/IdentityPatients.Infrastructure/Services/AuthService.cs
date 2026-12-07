@@ -53,7 +53,7 @@ public sealed class AuthService(
             return InvalidCredentials();
         }
 
-        if (channel == Channels.Patient && user.Email is not null && !user.EmailConfirmed)
+        if (verification.IsRequired && channel == Channels.Patient && user.Email is not null && !user.EmailConfirmed)
             return AuthResult.Failure(403, "Email chưa được xác nhận", "Vui lòng xác nhận email trước khi đăng nhập.", "EmailNotConfirmed");
 
         string? rawRoomSessionToken = null;
@@ -303,6 +303,7 @@ public sealed class AuthService(
             };
         }
 
+        var requiresVerification = verification.IsRequired && normalizedEmail is not null;
         try
         {
             await unitOfWork.ExecuteAsync(async token =>
@@ -313,10 +314,10 @@ public sealed class AuthService(
                     dbContext.Patients.Add(patient);
                     dbContext.PatientRepresentatives.Add(representative);
                 }
-                if (normalizedEmail is null)
-                    await dbContext.SaveChangesAsync(token);
+                if (requiresVerification)
+                    await verification.IssueAsync(newUser, normalizedEmail!, token);
                 else
-                    await verification.IssueAsync(newUser, normalizedEmail, token);
+                    await dbContext.SaveChangesAsync(token);
             }, ct);
         }
         catch (DbUpdateException ex) when (IsUniqueViolation(ex, ""))
@@ -330,11 +331,11 @@ public sealed class AuthService(
             return ServiceResult<PatientRegistrationResponse>.Failure(409, "Xung đột dữ liệu", "Tên đăng nhập, email hoặc số điện thoại đã được đăng ký.", code: "DuplicateUser");
         }
 
-        var accessToken = normalizedEmail is null
-            ? tokenService.GenerateAccessToken(newUser, Roles.Patient, Channels.Patient, null, null)
-            : null;
+        var accessToken = requiresVerification
+            ? null
+            : tokenService.GenerateAccessToken(newUser, Roles.Patient, Channels.Patient, null, null);
         return ServiceResult<PatientRegistrationResponse>.Success(new(accessToken, Roles.Patient, newUser.UserName,
-            newUser.Id, normalizedEmail is not null, normalizedEmail), 201);
+            newUser.Id, requiresVerification, normalizedEmail), 201);
     }
 
     private static bool IsUniqueViolation(DbUpdateException ex, string keyPart)

@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, expect, it, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { patientApiMock } from './patientTestFixtures';
@@ -18,6 +18,9 @@ import { ChatbotPage } from '../pages/assistant/ChatbotPage';
 import { PublicDisplayPage } from '../pages/public/PublicDisplayPage';
 import { BookingDoctorsPage } from '../pages/booking/BookingDoctorsPage';
 import { NotificationsPage } from '../pages/assistant/NotificationsPage';
+import { TodayJourneyPage } from '../pages/journey/TodayJourneyPage';
+import { MyAppointmentsPage } from '../pages/appointments/MyAppointmentsPage';
+import { AppointmentTicketPage } from '../pages/appointments/AppointmentTicketPage';
 
 // Không còn backend giả: luồng gọi API được kiểm bằng chạy thật với Backend (VNPAY sandbox + seed).
 function renderWithProviders(ui: React.ReactElement, initialEntries: string[], pathPattern: string) {
@@ -413,5 +416,408 @@ describe('Patient Web', () => {
     expect(allTab()).toHaveTextContent('Tất cả35');
     expect(unreadTab()).toHaveTextContent('Chưa đọc5');
     expect(requestedQueries).toContainEqual({ unreadOnly: false, page: 2 });
+  });
+
+  it('UI-005: TodayJourneyPage explains Pending/Rejected/missing Self profile on 404, handles PROFILE_PENDING_VERIFICATION and 500 retry', async () => {
+    patientApiMock.override('GET', '/api/clinical/patient/today-journey', () => ({
+      status: 404,
+      data: { code: 'NotFound', title: 'Không tìm thấy hồ sơ.' },
+    }));
+    patientApiMock.override('GET', '/api/patient/profiles', () => ({
+      data: [
+        {
+          patientId: 'prof-self',
+          fullName: 'Nguyễn Minh Tâm',
+          dateOfBirth: '1992-04-18',
+          gender: 'Male',
+          phoneNumber: '0901234567',
+          address: 'Hà Nội',
+          relationship: 'Self',
+          verificationStatus: 'Pending',
+          isActive: true,
+        },
+      ],
+    }));
+
+    renderWithProviders(<TodayJourneyPage />, ['/today-journey'], '/today-journey');
+    expect(
+      await screen.findByText(/Hồ sơ của bạn chưa được xác minh\. Vui lòng mang CCCD\/giấy tờ tới quầy tiếp nhận để xác minh/i),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Xem trạng thái xác minh/i })).toHaveAttribute(
+      'href',
+      '/profiles/prof-self/verification',
+    );
+    expect(screen.queryByText(/Không tìm thấy hồ sơ/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Đã có sự cố xảy ra/i)).not.toBeInTheDocument();
+
+    // Self Rejected
+    patientApiMock.override('GET', '/api/patient/profiles', () => ({
+      data: [
+        {
+          patientId: 'prof-self',
+          fullName: 'Nguyễn Minh Tâm',
+          dateOfBirth: '1992-04-18',
+          gender: 'Male',
+          phoneNumber: '0901234567',
+          address: 'Hà Nội',
+          relationship: 'Self',
+          verificationStatus: 'Rejected',
+          rejectionReason: 'Ảnh mờ không khớp thông tin',
+          isActive: true,
+        },
+      ],
+    }));
+    renderWithProviders(<TodayJourneyPage />, ['/today-journey'], '/today-journey');
+    expect(await screen.findByText(/Hồ sơ chính chủ đã bị từ chối xác minh/i)).toBeInTheDocument();
+    expect(screen.getByText(/Ảnh mờ không khớp thông tin/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Đi tới trang xác minh/i })).toHaveAttribute(
+      'href',
+      '/profiles/prof-self/verification',
+    );
+
+    // Không có hồ sơ Self
+    patientApiMock.override('GET', '/api/patient/profiles', () => ({
+      data: [
+        {
+          patientId: 'prof-mom',
+          fullName: 'Lê Thị Hoa',
+          dateOfBirth: '1965-08-12',
+          gender: 'Female',
+          phoneNumber: '0902345678',
+          address: 'Hà Nội',
+          relationship: 'Parent',
+          verificationStatus: 'Verified',
+          isActive: true,
+        },
+      ],
+    }));
+    renderWithProviders(<TodayJourneyPage />, ['/today-journey'], '/today-journey');
+    expect(await screen.findByText(/Chưa có hồ sơ chính chủ hợp lệ/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Tạo hồ sơ chính chủ/i })).toHaveAttribute('href', '/profiles/new');
+
+    // Self Verified nhưng vẫn 404 (ví dụ nhiều hồ sơ Self hoặc liên kết đổi) -> không nói "chưa ghi nhận lượt khám"
+    patientApiMock.override('GET', '/api/clinical/patient/today-journey', () => ({
+      status: 404,
+      data: { code: 'NotFound', title: 'Không tìm thấy hồ sơ.' },
+    }));
+    patientApiMock.override('GET', '/api/patient/profiles', () => ({
+      data: [
+        {
+          patientId: 'prof-self-1',
+          fullName: 'Nguyễn Minh Tâm',
+          dateOfBirth: '1992-04-18',
+          gender: 'Male',
+          phoneNumber: '0901234567',
+          address: 'Hà Nội',
+          relationship: 'Self',
+          verificationStatus: 'Verified',
+          isActive: true,
+        },
+        {
+          patientId: 'prof-self-2',
+          fullName: 'Nguyễn Minh Tâm',
+          dateOfBirth: '1992-04-18',
+          gender: 'Male',
+          phoneNumber: '0901234567',
+          address: 'Hà Nội',
+          relationship: 'Self',
+          verificationStatus: 'Verified',
+          isActive: true,
+        },
+      ],
+    }));
+    renderWithProviders(<TodayJourneyPage />, ['/today-journey'], '/today-journey');
+    expect(
+      await screen.findByText(/Không xác định được hồ sơ chính chủ để hiển thị hành trình\. Vui lòng liên hệ quầy tiếp nhận\./i),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Tải lại/i })).toBeInTheDocument();
+
+    // Backend trả PROFILE_PENDING_VERIFICATION: không gọi /api/patient/profiles
+    let profileCalls = 0;
+    patientApiMock.override('GET', '/api/patient/profiles', () => {
+      profileCalls += 1;
+      return { data: [] };
+    });
+    patientApiMock.override('GET', '/api/clinical/patient/today-journey', () => ({
+      status: 403,
+      data: { code: 'PROFILE_PENDING_VERIFICATION', title: 'Chưa xác minh' },
+    }));
+    renderWithProviders(<TodayJourneyPage />, ['/today-journey'], '/today-journey');
+    expect(await screen.findByText(/Hồ sơ của bạn chưa được xác minh/i)).toBeInTheDocument();
+    expect(profileCalls).toBe(0);
+
+    // 500 giữ ErrorState có nút Thử lại
+    patientApiMock.override('GET', '/api/clinical/patient/today-journey', () => ({
+      status: 500,
+      data: { code: 'INTERNAL_ERROR', detail: 'Lỗi máy chủ tạm thời' },
+    }));
+    renderWithProviders(<TodayJourneyPage />, ['/today-journey'], '/today-journey');
+    expect(await screen.findByRole('button', { name: /Thử lại/i })).toBeInTheDocument();
+  });
+
+  it('UI-005: TodayJourneyPage renders "Chờ kết quả cận lâm sàng" for Deferred return step and keeps "Hoãn lượt" for Deferred CLS step', async () => {
+    patientApiMock.override('GET', '/api/clinical/patient/today-journey', () => ({
+      data: {
+        patientProfileId: 'prof-self',
+        patientName: 'Nguyễn Minh Tâm',
+        serviceDate: '2026-12-07',
+        unpaidClsCount: 0,
+        steps: [
+          {
+            id: 'st-cls',
+            title: 'Nội soi dạ dày',
+            location: 'Phòng Nội soi 01',
+            status: 'Deferred',
+          },
+          {
+            id: 'st-ret',
+            title: 'Quay lại bác sĩ',
+            location: 'Phòng khám P201',
+            status: 'Deferred',
+            displayNumber: 'PK01-R001',
+          },
+        ],
+      },
+    }));
+
+    renderWithProviders(<TodayJourneyPage />, ['/today-journey'], '/today-journey');
+    expect(await screen.findByText('Chờ kết quả cận lâm sàng')).toBeInTheDocument();
+    expect(
+      screen.getByText('Khi đủ kết quả, hệ thống tự xếp bạn vào hàng chờ gặp lại bác sĩ.'),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText('Hoãn lượt')).toHaveLength(1);
+  });
+
+  it('UI-005: TodayJourneyPage renders server detail once without duplicating fallback waiting text', async () => {
+    patientApiMock.override('GET', '/api/clinical/patient/today-journey', () => ({
+      data: {
+        patientProfileId: 'prof-self',
+        patientName: 'Nguyễn Minh Tâm',
+        serviceDate: '2026-12-07',
+        unpaidClsCount: 0,
+        steps: [
+          {
+            id: 'st-cls',
+            title: 'Nội soi dạ dày',
+            location: 'Phòng Nội soi 01',
+            status: 'Completed',
+            resultStatus: 'Draft',
+            detail: 'Đã thực hiện, đang chờ trả kết quả.',
+          },
+          {
+            id: 'st-ret',
+            title: 'Quay lại bác sĩ',
+            location: 'Phòng khám P201',
+            status: 'Deferred',
+            resultStatus: null,
+            displayNumber: 'PK01-R001',
+            detail: 'Đang chờ kết quả: Nội soi dạ dày. Khi đủ kết quả, hệ thống tự xếp bạn vào hàng chờ gặp lại bác sĩ.',
+          },
+        ],
+      },
+    }));
+
+    renderWithProviders(<TodayJourneyPage />, ['/today-journey'], '/today-journey');
+    expect(await screen.findByText('Đã thực hiện, đang chờ trả kết quả.')).toBeInTheDocument();
+    expect(screen.getByText('Chờ kết quả cận lâm sàng')).toBeInTheDocument();
+    expect(screen.getAllByText(/Khi đủ kết quả/i)).toHaveLength(1);
+  });
+
+  it('UI-007: TodayJourneyPage handles FIX-040 real responses and FIX-041 empty steps / past Cancelled ticket cleanly', async () => {
+    // 1. FIX-040: 404 SelfProfileNotFound -> fallback ngay cả khi /profiles lỗi hoặc không có Self
+    patientApiMock.override('GET', '/api/clinical/patient/today-journey', () => ({
+      status: 404,
+      data: {
+        code: 'SelfProfileNotFound',
+        detail: 'Tài khoản chưa có hồ sơ chính chủ. Vui lòng tạo hồ sơ hoặc liên hệ quầy tiếp nhận.',
+      },
+    }));
+    patientApiMock.override('GET', '/api/patient/profiles', () => ({ data: [] }));
+    renderWithProviders(<TodayJourneyPage />, ['/today-journey'], '/today-journey');
+    expect(await screen.findByText(/Chưa có hồ sơ chính chủ hợp lệ/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Tạo hồ sơ chính chủ/i })).toHaveAttribute('href', '/profiles/new');
+
+    // 2. FIX-040: 404 SelfProfileRejected
+    patientApiMock.override('GET', '/api/clinical/patient/today-journey', () => ({
+      status: 404,
+      data: {
+        code: 'SelfProfileRejected',
+        detail: 'Hồ sơ chính chủ đã bị từ chối xác minh. Vui lòng liên hệ quầy tiếp nhận.',
+      },
+    }));
+    patientApiMock.override('GET', '/api/patient/profiles', () => ({
+      data: [
+        {
+          patientId: 'prof-self',
+          fullName: 'Nguyễn Minh Tâm',
+          dateOfBirth: '1992-04-18',
+          gender: 'Male',
+          phoneNumber: '0901234567',
+          address: 'Hà Nội',
+          relationship: 'Self',
+          verificationStatus: 'Rejected',
+          isActive: true,
+        },
+      ],
+    }));
+    renderWithProviders(<TodayJourneyPage />, ['/today-journey'], '/today-journey');
+    expect(await screen.findByText(/Hồ sơ chính chủ đã bị từ chối xác minh/i)).toBeInTheDocument();
+
+    // 3. FIX-041: 200 với steps rỗng sau khi job cuối ngày đóng lượt cũ -> không hiện như lỗi
+    patientApiMock.override('GET', '/api/clinical/patient/today-journey', () => ({
+      data: {
+        patientProfileId: 'prof-self',
+        patientName: 'Nguyễn Minh Tâm',
+        serviceDate: '2026-12-08',
+        unpaidClsCount: 0,
+        steps: [],
+      },
+    }));
+    renderWithProviders(<TodayJourneyPage />, ['/today-journey'], '/today-journey');
+    expect(await screen.findByText(/Hôm nay bạn chưa có chặng khám nào đang mở/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Đã có sự cố xảy ra/i)).not.toBeInTheDocument();
+
+    // 4. FIX-041: step Cancelled từ ngày khám cũ -> hiện "Vé đã hủy do quá ngày khám"
+    patientApiMock.override('GET', '/api/clinical/patient/today-journey', () => ({
+      data: {
+        patientProfileId: 'prof-self',
+        patientName: 'Nguyễn Minh Tâm',
+        serviceDate: '2026-12-01',
+        unpaidClsCount: 0,
+        steps: [
+          {
+            id: 'st-old',
+            title: 'Khám ban đầu',
+            location: 'Phòng khám PK01',
+            status: 'Cancelled',
+            displayNumber: 'PK01-004',
+          },
+        ],
+      },
+    }));
+    renderWithProviders(<TodayJourneyPage />, ['/today-journey'], '/today-journey');
+    expect(await screen.findByText('Vé đã hủy do quá ngày khám')).toBeInTheDocument();
+  });
+
+  it('UI-007: EncounterHistoryPage and EncounterDetailPage render Abandoned encounter cleanly', async () => {
+    patientApiMock.override('GET', '/api/documents/patient/encounters', () => ({
+      data: {
+        items: [
+          {
+            id: 'enc-abandoned-1',
+            encounterCode: 'PK-ABAN01',
+            serviceDate: '2026-12-01T02:00:00Z',
+            patientProfileId: 'prof-self',
+            patientName: 'Nguyễn Minh Tâm',
+            doctorName: 'GS. BS Nguyễn Văn Giáo Sư',
+            specialtyName: 'Tiêu hóa',
+            status: 'Abandoned',
+            isPublished: false,
+            primaryDiagnosis: null,
+            hasClsResults: false,
+            hasPrescription: false,
+          },
+        ],
+        hasMore: false,
+      },
+    }));
+
+    renderWithProviders(<EncounterHistoryPage />, ['/records'], '/records');
+    expect(await screen.findByText('Lượt khám đã kết thúc do bỏ dở')).toBeInTheDocument();
+    expect(screen.getByText('Lượt khám đã kết thúc do bỏ dở cuối ngày')).toBeInTheDocument();
+    expect(screen.queryByText(/Đang chờ bác sĩ kết luận/i)).not.toBeInTheDocument();
+
+    patientApiMock.override('GET', '/api/documents/patient/encounters/:id', () => ({
+      data: {
+        id: 'enc-abandoned-1',
+        encounterCode: 'PK-ABAN01',
+        serviceDate: '2026-12-01T02:00:00Z',
+        patientName: 'Nguyễn Minh Tâm',
+        doctorName: 'GS. BS Nguyễn Văn Giáo Sư',
+        specialtyName: 'Tiêu hóa',
+        status: 'Abandoned',
+        isPublished: false,
+        version: 1,
+        hasPrescription: false,
+        clsResults: [],
+      },
+    }));
+
+    renderWithProviders(<EncounterDetailPage />, ['/records/enc-abandoned-1'], '/records/:encounterId');
+    expect(
+      await screen.findByText(/Lượt khám này đã được hệ thống tự động đóng vào cuối ngày khám/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Hồ sơ đang trong quá trình khám và hoàn thiện/i)).not.toBeInTheDocument();
+  });
+
+  it('UI-007: MyAppointmentsPage and AppointmentTicketPage keep general Cancelled wording for past dates and explain past CheckedIn', async () => {
+    patientApiMock.override('GET', '/api/scheduling/patient/appointments', () => ({
+      data: {
+        page: 1,
+        pageSize: 20,
+        hasMore: false,
+        items: [
+          {
+            appointmentId: 'apt-old-cancel',
+            appointmentNumber: 'SH-261201-001',
+            status: 'Cancelled',
+            patientId: 'prof-self',
+            doctorId: 'doc-1',
+            doctorName: 'BS.CKI Trần Quốc Khánh',
+            serviceDate: '2026-12-01',
+            assignedRoomId: 'room-1',
+            appliedConsultationFee: 150000,
+            currency: 'VND',
+            confirmedAtUtc: '2026-12-01T01:00:00Z',
+            checkInDeadlineUtc: null,
+            cancelledAtUtc: '2026-12-01T03:00:00Z',
+          },
+          {
+            appointmentId: 'apt-old-checkin',
+            appointmentNumber: 'SH-261201-002',
+            status: 'CheckedIn',
+            patientId: 'prof-self',
+            doctorId: 'doc-1',
+            doctorName: 'BS.CKI Trần Quốc Khánh',
+            serviceDate: '2026-12-01',
+            assignedRoomId: 'room-1',
+            appliedConsultationFee: 150000,
+            currency: 'VND',
+            confirmedAtUtc: '2026-12-01T01:00:00Z',
+            checkInDeadlineUtc: null,
+            cancelledAtUtc: null,
+          },
+        ],
+      },
+    }));
+
+    renderWithProviders(<MyAppointmentsPage />, ['/appointments'], '/appointments');
+    expect(await screen.findByText('SH-261201-001')).toBeInTheDocument();
+    expect(screen.queryByText('Vé đã hủy do quá ngày khám')).not.toBeInTheDocument();
+    expect(screen.getByText(/Lượt khám ngày trước đã qua giờ phục vụ/i)).toBeInTheDocument();
+
+    cleanup();
+    patientApiMock.override('GET', '/api/scheduling/patient/appointments/:id', () => ({
+      data: {
+        appointmentId: 'apt-old-cancel',
+        appointmentNumber: 'SH-261201-001',
+        status: 'Cancelled',
+        patientId: 'prof-self',
+        doctorId: 'doc-1',
+        doctorName: 'BS.CKI Trần Quốc Khánh',
+        serviceDate: '2026-12-01',
+        assignedRoomId: 'room-1',
+        appliedConsultationFee: 150000,
+        currency: 'VND',
+        confirmedAtUtc: '2026-12-01T01:00:00Z',
+        checkInDeadlineUtc: null,
+        cancelledAtUtc: '2026-12-01T03:00:00Z',
+      },
+    }));
+
+    renderWithProviders(<AppointmentTicketPage />, ['/appointments/apt-old-cancel/ticket'], '/appointments/:id/ticket');
+    expect(await screen.findByText('Vé khám đã được hủy')).toBeInTheDocument();
+    expect(screen.queryByText('Vé đã hủy do quá ngày khám')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Chưa cấp số thứ tự/i)).not.toBeInTheDocument();
   });
 });

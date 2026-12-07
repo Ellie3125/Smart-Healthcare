@@ -6,6 +6,14 @@ namespace Clinical.Contracts;
 /// </summary>
 public interface IClinicalModule
 {
+    /// <summary>Worker recovery scan: unfinished encounters checked in before the UTC cutoff, including visits without tickets.</summary>
+    Task<IReadOnlyList<Guid>> FindUnfinishedEncounterIdsBeforeAsync(DateTime cutoffUtc, CancellationToken ct = default) =>
+        throw new NotSupportedException();
+
+    /// <summary>Worker calls inside the shared IUnitOfWork, holding Scheduling's patient lock and after checking no active tickets.
+    /// Rechecks the DB-clock Vietnam day and terminal status; old unfinished encounter → Abandoned, with audit; replay returns false.</summary>
+    Task<bool> AbandonEncounterAsync(Guid encounterId, CancellationToken ct = default) => throw new NotSupportedException();
+
     /// <summary>Read-only diagnoses of the current Published clinical record, in diagnosis time/ID order; Draft or missing record returns empty.</summary>
     Task<IReadOnlyList<EncounterDiagnosisDto>> GetPublishedDiagnosesAsync(Guid encounterId, CancellationToken ct = default) =>
         throw new NotSupportedException();

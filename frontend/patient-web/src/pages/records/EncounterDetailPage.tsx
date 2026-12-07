@@ -111,9 +111,15 @@ export const EncounterDetailPage: React.FC = () => {
         actions={<StatusPill status={d.status} />}
       >
         {!d.isPublished ? (
-          <Banner tone="info" title="Hồ sơ đang trong quá trình khám và hoàn thiện">
-            Nội dung chẩn đoán, kết luận bác sĩ và kết quả cận lâm sàng chỉ được hiển thị sau khi bác sĩ hoàn tất và phát hành chính thức.
-          </Banner>
+          d.status === 'Abandoned' ? (
+            <Banner tone="info" title="Lượt khám đã kết thúc do bỏ dở">
+              Lượt khám này đã được hệ thống tự động đóng vào cuối ngày khám nên không phát sinh kết luận chuyên môn.
+            </Banner>
+          ) : (
+            <Banner tone="info" title="Hồ sơ đang trong quá trình khám và hoàn thiện">
+              Nội dung chẩn đoán, kết luận bác sĩ và kết quả cận lâm sàng chỉ được hiển thị sau khi bác sĩ hoàn tất và phát hành chính thức.
+            </Banner>
+          )
         ) : (
           <div className="space-y-5">
             {d.amendedNote ? (

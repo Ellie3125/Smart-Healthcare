@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { apiClient } from "../../api/client";
 import { receptionApi } from "../../api/receptionApi";
+import { ApiHttpError } from "../../shared/lib/errors";
 import {
   PagedResult,
   VerificationDetailDto,
@@ -100,20 +101,38 @@ export const ReceptionPage: React.FC = () => {
         setTodaySuccess(`Check-in thành công! Cấp số thứ tự khám: ${res.sequenceNumber} (Mã vé: ${res.ticketNumber})`);
       }
       await fetchTodayAppointments();
-    } catch (err: any) {
-      const code = err?.response?.data?.code || err?.code;
+    } catch (err: unknown) {
+      const problem =
+        err instanceof ApiHttpError
+          ? err.problem
+          : (err as { response?: { data?: { code?: string; detail?: string; title?: string } } })?.response?.data;
+      const rawCode =
+        problem?.code ||
+        (err instanceof ApiHttpError ? err.code : (err as { code?: string })?.code) ||
+        "";
+      const code = rawCode.trim().toUpperCase();
+      const detail = problem?.detail?.trim() || "";
+      const title = problem?.title?.trim() || "";
+
       let msg = "Lỗi khi thực hiện check-in.";
-      if (code === "CheckInDeadlinePassed") {
-        msg = "Đã quá hạn tiếp nhận (CheckInDeadline). Bệnh nhân bị tính vắng mặt, vui lòng liên hệ quầy xử lý ngoại lệ.";
-      } else if (code === "CheckInNotOpen") {
-        msg = "Chưa tới ngày khám bệnh theo giờ Việt Nam.";
-      } else if (code === "InvalidAppointmentState") {
-        msg = "Lịch hẹn ở trạng thái không thể tiếp nhận (đã hoàn thành hoặc đã bị hủy).";
-      } else if (code === "AppointmentNotFound") {
-        msg = "Không tìm thấy thông tin lịch hẹn trên hệ thống.";
-      } else if (err?.response?.data?.detail) {
-        msg = err.response.data.detail;
-      } else if (err?.message) {
+      if (code === "ACTIVEENCOUNTEREXISTS" || code === "ACTIVE_ENCOUNTER_EXISTS") {
+        msg =
+          "Bệnh nhân đang có lượt khám chưa kết thúc (còn phòng khám/cận lâm sàng chưa xong). Phải hoàn tất lượt đó trước khi tiếp nhận lịch khác.";
+      } else if (code === "CHECKINDEADLINEPASSED" || code === "CHECKIN_DEADLINE_PASSED") {
+        msg =
+          detail ||
+          "Đã quá hạn tiếp nhận (CheckInDeadline). Bệnh nhân bị tính vắng mặt, vui lòng liên hệ quầy xử lý ngoại lệ.";
+      } else if (code === "CHECKINNOTOPEN" || code === "CHECKIN_NOT_OPEN") {
+        msg = detail || "Chưa tới ngày khám bệnh theo giờ Việt Nam.";
+      } else if (code === "INVALIDAPPOINTMENTSTATE" || code === "INVALID_APPOINTMENT_STATE") {
+        msg = detail || "Lịch hẹn ở trạng thái không thể tiếp nhận.";
+      } else if (code === "APPOINTMENTNOTFOUND" || code === "APPOINTMENT_NOT_FOUND") {
+        msg = detail || "Không tìm thấy thông tin lịch hẹn trên hệ thống.";
+      } else if (detail) {
+        msg = detail;
+      } else if (title) {
+        msg = title;
+      } else if (err instanceof Error && err.message) {
         msg = err.message;
       }
       setTodayError(msg);
@@ -620,7 +639,7 @@ export const ReceptionPage: React.FC = () => {
                 Chờ tiếp nhận
               </span>
               <div className="font-data-tabular text-3xl font-extrabold text-[#b3261e] mt-2">
-                {todayAppointments.filter((a) => a.status !== "CheckedIn").length}
+                {todayAppointments.filter((a) => a.status === "Scheduled" || a.status === "Confirmed").length}
               </div>
               <span className="text-xs text-on-surface-variant mt-2 block">
                 Chưa đến hoặc chờ đối chiếu giấy tờ
@@ -718,11 +737,37 @@ export const ReceptionPage: React.FC = () => {
                     </tr>
                   ) : (
                     todayAppointments.map((apt) => {
+                      const isScheduled = apt.status === "Scheduled" || apt.status === "Confirmed";
                       const isPastDeadline =
-                        apt.checkInDeadlineUtc &&
+                        isScheduled &&
+                        Boolean(apt.checkInDeadlineUtc) &&
                         new Date(apt.checkInDeadlineUtc) < new Date();
                       const isCheckedIn = apt.status === "CheckedIn";
+                      const isCancelled = apt.status === "Cancelled";
+                      const isCompleted = apt.status === "Completed";
+                      const isAbsent = apt.status === "Absent" || apt.status === "NoShow";
+                      const isAbandoned = apt.status === "Abandoned";
                       const isVerified = Boolean(verifiedApts[apt.appointmentId]);
+
+                      const statusLabel = isCheckedIn
+                        ? "Đã check-in"
+                        : isCancelled
+                          ? "Đã hủy"
+                          : isCompleted
+                            ? "Hoàn tất"
+                            : isAbandoned
+                              ? "Lượt khám đã kết thúc do bỏ dở"
+                              : isAbsent
+                                ? "Vắng mặt"
+                                : isPastDeadline
+                                  ? "Vắng mặt (Trễ)"
+                                  : "Chờ tiếp nhận";
+
+                      const statusClass = isCheckedIn || isCompleted
+                        ? "bg-[#D1FAE5] text-[#065F46]"
+                        : isPastDeadline || isAbsent
+                          ? "bg-[#FEE2E2] text-[#991B1B]"
+                          : "bg-surface-container-high text-on-surface";
 
                       return (
                         <tr key={apt.appointmentId} className="hover:bg-surface-container-low/50">
@@ -747,19 +792,13 @@ export const ReceptionPage: React.FC = () => {
                           </td>
                           <td className="py-3 px-4">
                             <span
-                              className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
-                                isCheckedIn
-                                  ? "bg-[#D1FAE5] text-[#065F46]"
-                                  : isPastDeadline
-                                  ? "bg-[#FEE2E2] text-[#991B1B]"
-                                  : "bg-surface-container-high text-on-surface"
-                              }`}
+                              className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${statusClass}`}
                             >
-                              {isCheckedIn ? "Đã check-in" : isPastDeadline ? "Vắng mặt (Trễ)" : apt.status}
+                              {statusLabel}
                             </span>
                           </td>
                           <td className="py-3 px-4">
-                            {!isCheckedIn && !isPastDeadline ? (
+                            {isScheduled && !isPastDeadline ? (
                               <label className="inline-flex items-center gap-1.5 cursor-pointer">
                                 <input
                                   type="checkbox"
@@ -783,7 +822,19 @@ export const ReceptionPage: React.FC = () => {
                               <span className="text-xs font-semibold text-[#006a41]">
                                 Đã tiếp nhận
                               </span>
-                            ) : isPastDeadline ? (
+                            ) : isCancelled ? (
+                              <span className="text-xs font-medium text-on-surface-variant">
+                                Đã hủy
+                              </span>
+                            ) : isCompleted ? (
+                              <span className="text-xs font-medium text-[#006a41]">
+                                Đã hoàn tất
+                              </span>
+                            ) : isAbandoned ? (
+                              <span className="text-xs font-medium text-on-surface-variant">
+                                Kết thúc do bỏ dở
+                              </span>
+                            ) : isPastDeadline || isAbsent ? (
                               <span className="text-xs font-medium text-[#b3261e]">
                                 Quá hạn tiếp nhận
                               </span>

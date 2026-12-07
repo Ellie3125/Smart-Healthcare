@@ -8,7 +8,8 @@ public enum AccessLevel
 
 public interface IIdentityPatientsModule
 {
-    /// <summary>Verified ClinicalRecords access; omitted patientId selects exactly one active Self profile. No arbitrary relative fallback.</summary>
+    /// <summary>Verified ClinicalRecords access; omitted patientId selects exactly one active Self profile. No arbitrary relative fallback.
+    /// Throws PatientJourneyException for the active patient account's missing/Pending/Rejected Self; other denied access returns null.</summary>
     Task<PatientJourneyProfile?> GetJourneyPatientAsync(Guid appUserId, Guid? patientId, CancellationToken ct = default) =>
         throw new NotSupportedException();
 

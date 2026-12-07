@@ -325,7 +325,6 @@ export function createStaffRealStore() {
       followUpInstruction: 'Đo huyết áp hằng ngày tại nhà.',
       clsOrders: [],
       prescriptionItems: [],
-      amendmentHistory: [],
     },
   };
 

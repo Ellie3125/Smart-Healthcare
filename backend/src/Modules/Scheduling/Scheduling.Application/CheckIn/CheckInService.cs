@@ -36,7 +36,7 @@ public sealed class CheckInService(ICheckInStore store, IUnitOfWork uow, IIntegr
                 }
                 catch (ClinicalException e) when (e.Code == ClinicalErrorCode.ActiveEncounterAlreadyExists)
                 {
-                    throw new SchedulingException(SchedulingErrorCode.InvalidAppointmentState, "Bệnh nhân đang có lượt khám chưa kết thúc.");
+                    throw new SchedulingException(SchedulingErrorCode.ActiveEncounterExists, "Bệnh nhân đang có lượt khám chưa kết thúc.");
                 }
                 // Phí khám thu lúc đặt lịch gắn vào lượt khám cùng unit of work (Phạm vi §5.5); lỗi thì rollback cả check-in.
                 if (charges is not null)

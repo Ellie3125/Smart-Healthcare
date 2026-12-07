@@ -92,9 +92,59 @@ public sealed class PatientJourneyQueueContextTests
     }
 
     [Theory]
-    [InlineData("VerificationStatus=N'Pending'")]
+    [InlineData("Pending", false, HttpStatusCode.Forbidden, "PROFILE_PENDING_VERIFICATION", "Hồ sơ đang chờ tiếp tân xác minh. Vui lòng đến quầy tiếp nhận để được xác minh.")]
+    [InlineData("Pending", true, HttpStatusCode.Forbidden, "PROFILE_PENDING_VERIFICATION", "Hồ sơ đang chờ tiếp tân xác minh. Vui lòng đến quầy tiếp nhận để được xác minh.")]
+    [InlineData("Rejected", false, HttpStatusCode.NotFound, "SelfProfileRejected", "Hồ sơ chính chủ đã bị từ chối xác minh. Vui lòng liên hệ quầy tiếp nhận.")]
+    [InlineData("Rejected", true, HttpStatusCode.NotFound, "SelfProfileRejected", "Hồ sơ chính chủ đã bị từ chối xác minh. Vui lòng liên hệ quầy tiếp nhận.")]
+    public async Task Self_profile_verification_failures_have_specific_code_and_detail(string status, bool explicitProfile,
+        HttpStatusCode expectedStatus, string code, string detail)
+    {
+        await using var f = await JourneyHost.CreateAsync(); using var client = f.Client();
+        await f.Db.QueryAsync($"UPDATE [identity].PatientRepresentative SET VerificationStatus=N'{status}' WHERE Id='{f.SelfLink}'");
+        using var response = await client.GetAsync(Route + (explicitProfile ? "?patientProfileId=" + f.Patient : ""), Ct);
+        Assert.Equal(expectedStatus, response.StatusCode);
+        Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal(code, json.GetProperty("code").GetString());
+        Assert.Equal(detail, json.GetProperty("detail").GetString());
+        Assert.False(json.TryGetProperty("steps", out _));
+    }
+
+    [Fact]
+    public async Task Missing_self_has_specific_code_without_selecting_a_relative()
+    {
+        await using var f = await JourneyHost.CreateAsync(); using var client = f.Client();
+        await f.Db.QueryAsync($"UPDATE [identity].PatientRepresentative SET Relationship=N'Parent' WHERE Id='{f.SelfLink}'");
+        using var response = await client.GetAsync(Route, Ct);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal("SelfProfileNotFound", json.GetProperty("code").GetString());
+        Assert.Equal("Tài khoản chưa có hồ sơ chính chủ. Vui lòng tạo hồ sơ hoặc liên hệ quầy tiếp nhận.", json.GetProperty("detail").GetString());
+    }
+
+    [Theory]
+    [InlineData("Pending")]
+    [InlineData("Rejected")]
+    public async Task Self_verification_reason_is_not_disclosed_to_foreign_or_disabled_accounts(string status)
+    {
+        await using var f = await JourneyHost.CreateAsync(); using var client = f.Client();
+        await f.Db.QueryAsync($"UPDATE [identity].PatientRepresentative SET VerificationStatus=N'{status}' WHERE Id='{f.SelfLink}'");
+        await f.Db.InsertAsync("identity.PatientRepresentative", new { AppUserId = f.Actor, PatientId = f.OtherPatient,
+            Relationship = "Parent", VerificationStatus = status, IsActive = true });
+        using var relative = await client.GetAsync(Route + "?patientProfileId=" + f.OtherPatient, Ct);
+        Assert.Equal(HttpStatusCode.NotFound, relative.StatusCode);
+        Assert.Equal("NotFound", (await relative.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("code").GetString());
+        await f.Db.QueryAsync($"UPDATE [identity].AppUser SET IsActive=0 WHERE Id='{f.Actor}'");
+        foreach (var suffix in new[] { "", "?patientProfileId=" + f.Patient })
+        {
+            using var response = await client.GetAsync(Route + suffix, Ct);
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+            Assert.Equal("NotFound", (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("code").GetString());
+        }
+    }
+
+    [Theory]
     [InlineData("IsActive=0")]
-    [InlineData("VerificationStatus=N'Rejected'")]
     [InlineData("VerificationStatus=N'Revoked'")]
     public async Task Unverified_or_revoked_link_cannot_read_journey(string change)
     {
@@ -184,6 +234,33 @@ public sealed class PatientJourneyQueueContextTests
         using var client = f.Client(); var result = await client.GetFromJsonAsync<JsonElement>(Route, Ct);
         Assert.Equal(new[] { initial.ToString(), cls.ToString(), back.ToString() },
             result.GetProperty("steps").EnumerateArray().Select(s => s.GetProperty("id").GetString()));
+    }
+
+    // Staging 07/12/2026: nội soi đã Xong nhưng kết quả còn Draft, vé quay lại kẹt Deferred mà bệnh nhân chỉ thấy "Hoãn lượt".
+    [Fact]
+    public async Task Journey_explains_which_CLS_results_the_deferred_return_ticket_is_waiting_for()
+    {
+        await using var f = await JourneyHost.CreateAsync(); var encounter = await f.EncounterAsync();
+        var order = await f.Db.InsertAsync("clinical.ServiceOrder", new { EncounterId = encounter, OrderRoundNumber = 1, OrderBatchStatus = "Confirmed" });
+        var draft = await f.Db.InsertAsync("clinical.ServiceOrderItem", new { ServiceOrderId = order, ServiceNameSnapshot = "Item A", ItemStatus = "ServiceFinished" });
+        var published = await f.Db.InsertAsync("clinical.ServiceOrderItem", new { ServiceOrderId = order, ServiceNameSnapshot = "Item B", ItemStatus = "Completed" });
+        await f.Db.InsertAsync("clinical.CLSResult", new { ServiceOrderItemId = draft, ResultStatus = "Draft" });
+        await f.Db.InsertAsync("clinical.CLSResult", new { ServiceOrderItemId = published, ResultStatus = "Published", PublishedAtUtc = f.Now });
+        await f.ChargeAsync(encounter, draft, BillingItemStatus.Paid, 100, 100);
+        await f.TicketAsync(encounter, f.Room, "InitialConsultation", "Finished", 1, f.Now.AddMinutes(-30));
+        await f.TicketAsync(encounter, f.ClsRoom, "CLS", "Finished", 2, f.Now.AddMinutes(-20), draft);
+        await f.TicketAsync(encounter, f.ClsRoom, "CLS", "Finished", 3, f.Now.AddMinutes(-15), published);
+        await f.TicketAsync(encounter, f.Room, "ReturnConsultation", "Deferred", 4, f.Now.AddMinutes(-10));
+        using var client = f.Client(); var result = await client.GetFromJsonAsync<JsonElement>(Route, Ct);
+        var steps = result.GetProperty("steps").EnumerateArray().ToArray(); Assert.Equal(4, steps.Length);
+        string? Text(JsonElement s, string name) => s.GetProperty(name).ValueKind == JsonValueKind.Null ? null : s.GetProperty(name).GetString();
+        Assert.Equal(new string?[] { null, "Draft", "Published", null }, steps.Select(s => Text(s, "resultStatus")));
+        Assert.Null(Text(steps[0], "detail"));
+        Assert.Equal("Đã thực hiện, đang chờ trả kết quả.", Text(steps[1], "detail"));
+        Assert.Equal("Đã có kết quả.", Text(steps[2], "detail"));
+        // Chỉ chặng chưa Published (tên lấy từ khoản thu "Test CLS"); chặng đã có kết quả không nằm trong danh sách chờ.
+        Assert.StartsWith("Đang chờ kết quả: Test CLS. ", Text(steps[3], "detail"));
+        Assert.Equal("Deferred", steps[3].GetProperty("status").GetString());
     }
 
     [Fact]

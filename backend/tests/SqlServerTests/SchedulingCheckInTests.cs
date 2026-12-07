@@ -53,7 +53,8 @@ public sealed partial class SchedulingHoldTests
                 await Uow(scope).ExecuteAsync(t => scope.ServiceProvider.GetRequiredService<IClinicalModule>()
                     .StartEncounterAsync(new(a.AppointmentId, a.PatientId, day.DoctorId, day.AssignedRoomId, "TEST", "BS"), t), Ct);
             var error = await Assert.ThrowsAsync<SchedulingException>(() => CheckInAsync(services, a.AppointmentId));
-            Assert.Equal(SchedulingErrorCode.InvalidAppointmentState, error.Code);
+            Assert.Equal("ActiveEncounterExists", error.Code.ToString());
+            Assert.Equal("Bệnh nhân đang có lượt khám chưa kết thúc.", error.Message);
             await AssertAppointmentAsync(services, a.AppointmentId, AppointmentStatus.Scheduled, true);
             Assert.Equal(1, await CountAsync($"SELECT COUNT(*) FROM clinical.Encounter WHERE AppointmentId = '{a.AppointmentId}'"));
             Assert.Equal(0, await CountAsync($"SELECT COUNT(*) FROM scheduling.QueueTicket WHERE TicketNumber LIKE '{day.Id:N}-%'"));

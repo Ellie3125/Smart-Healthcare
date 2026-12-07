@@ -126,7 +126,10 @@ export const EncounterHistoryPage: React.FC = () => {
                         <StatusPill status={enc.status} />
                       </div>
                       <h3 className="text-lg font-semibold text-on-surface">
-                        {enc.primaryDiagnosis || 'Đang chờ bác sĩ kết luận & phát hành'}
+                        {enc.primaryDiagnosis ||
+                          (enc.status === 'Abandoned'
+                            ? 'Lượt khám đã kết thúc do bỏ dở cuối ngày'
+                            : 'Đang chờ bác sĩ kết luận & phát hành')}
                       </h3>
                       <p className="text-sm text-on-surface-variant">
                         {enc.doctorName} • {enc.specialtyName} • Ngày <DateTimeText value={enc.serviceDate} mode="date" />

@@ -41,7 +41,7 @@ public sealed class SessionCompletionJob(SchedulingDbContext db, IClinicalModule
         foreach (var encounterId in encounters)
         {
             var encounter = await clinical.GetEncounterByIdAsync(encounterId, t);
-            if (encounter?.Status != "Completed") continue;
+            if (encounter?.Status is not ("Completed" or "Abandoned")) continue;
             var appointment = appointments.SingleOrDefault(a => a.Id == encounter.AppointmentId && a.PatientId == encounter.PatientId);
             if (appointment?.Status != AppointmentStatus.CheckedIn) continue;
             if (await db.Set<QueueTicket>().AnyAsync(q => q.EncounterId == encounterId && q.QueueStatus != QueueStatus.Finished && q.QueueStatus != QueueStatus.Cancelled, t)

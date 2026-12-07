@@ -5,6 +5,7 @@ import { ArrowLeft, QrCode } from 'lucide-react';
 import { bookingApi } from '../../api/bookingApi';
 import { Banner, Button, Card, DateTimeText, ErrorState, Skeleton, StatusPill } from '../../shared/ui';
 import { extractPatientError } from '../../shared/lib/errors';
+import { getVNDateISO } from '../../shared/lib/datetime';
 
 /**
  * P13 — Vé khám QR. Số thứ tự CHỈ được cấp và hiển thị sau khi Check-in thành công.
@@ -35,6 +36,10 @@ export const AppointmentTicketPage: React.FC = () => {
   }
 
   const t = ticketQuery.data;
+  const isPastServiceDate = Boolean(t.serviceDate && t.serviceDate.slice(0, 10) < getVNDateISO());
+  const isCancelled = t.status === 'Cancelled';
+  const isNoShow = t.status === 'NoShow';
+  const isPastCheckedIn = t.status === 'CheckedIn' && isPastServiceDate;
   const hasCheckedIn = t.status === 'CheckedIn' || t.status === 'Completed';
 
   return (
@@ -72,7 +77,19 @@ export const AppointmentTicketPage: React.FC = () => {
             </span>
           </div>
 
-          {hasCheckedIn && t.queueNumber ? (
+          {isCancelled ? (
+            <Banner tone="info" title="Vé khám đã được hủy">
+              Lịch hẹn này đã bị hủy và không còn hiệu lực tiếp nhận tại quầy.
+            </Banner>
+          ) : isNoShow ? (
+            <Banner tone="warning" title="Đã quá hạn tiếp nhận trong ngày">
+              Lịch hẹn đã qua thời hạn check-in quy định nên không được cấp số thứ tự.
+            </Banner>
+          ) : isPastCheckedIn ? (
+            <Banner tone="info" title="Lượt khám ngày trước đã kết thúc">
+              Vé này thuộc ngày khám trước; nếu lượt khám bỏ dở giữa chừng, hệ thống đã đóng tự động vào cuối ngày.
+            </Banner>
+          ) : hasCheckedIn && t.queueNumber ? (
             <div className="w-full rounded-2xl bg-primary px-5 py-4 text-white shadow-sm">
               <p className="text-xs uppercase tracking-wider text-[#9ef5c0]">Số thứ tự của bạn</p>
               <p className="mt-1 text-4xl font-bold tabular-nums">{t.queueNumber}</p>
@@ -107,11 +124,13 @@ export const AppointmentTicketPage: React.FC = () => {
             </div>
           </dl>
 
-          <div className="w-full rounded-xl bg-surface-container-low/65 p-3.5 text-left text-xs text-on-surface-variant">
-            <strong className="text-on-surface">Lưu ý khi đến khám:</strong> Vui lòng mang theo bản gốc CCCD/VNeID để quét mã và đối chiếu tại quầy tiếp tân trước giờ khám 15 phút.
-          </div>
+          {!isCancelled && !isNoShow && !isPastServiceDate ? (
+            <div className="w-full rounded-xl bg-surface-container-low/65 p-3.5 text-left text-xs text-on-surface-variant">
+              <strong className="text-on-surface">Lưu ý khi đến khám:</strong> Vui lòng mang theo bản gốc CCCD/VNeID để quét mã và đối chiếu tại quầy tiếp tân trước giờ khám 15 phút.
+            </div>
+          ) : null}
 
-          {hasCheckedIn ? (
+          {hasCheckedIn && !isPastServiceDate ? (
             <Link to="/today-journey" className="w-full">
               <Button variant="primary" size="lg" className="w-full">
                 Theo dõi hành trình hôm nay

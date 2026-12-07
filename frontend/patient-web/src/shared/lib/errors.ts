@@ -33,6 +33,8 @@ const PATIENT_ERROR_MAP: Record<string, string> = {
   RESCHEDULE_CUTOFF_PASSED: 'Đã quá mốc 05:00 sáng ngày khám nên không thể đổi lịch trực tuyến.',
   RESCHEDULE_DIFFERENT_FEE: 'Chỉ hỗ trợ đổi sang bác sĩ hoặc ngày khám có cùng mức phí khám.',
   PROFILE_PENDING_VERIFICATION: 'Hồ sơ chưa được xác minh định danh. Vui lòng mang giấy tờ tùy thân khi đến khám để hoàn tất xác minh.',
+  SELFPROFILENOTFOUND: 'Tài khoản chưa có hồ sơ chính chủ. Vui lòng tạo hồ sơ hoặc liên hệ quầy tiếp nhận.',
+  SELFPROFILEREJECTED: 'Hồ sơ chính chủ đã bị từ chối xác minh. Vui lòng liên hệ quầy tiếp nhận.',
   VERSION_CONFLICT: 'Dữ liệu vừa được cập nhật. Vui lòng tải lại trang.',
   UNAUTHORIZED: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
   FORBIDDEN: 'Bạn không có quyền truy cập nội dung này.',

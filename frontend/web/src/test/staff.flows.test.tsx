@@ -11,11 +11,13 @@ import { DoctorDayQuotasPage } from '../pages/admin/DoctorDayQuotasPage';
 import { PaymentReconcilePage } from '../pages/admin/PaymentReconcilePage';
 import { AuditLogsPage } from '../pages/admin/AuditLogsPage';
 import { ReceptionCheckInPage } from '../pages/reception/ReceptionCheckInPage';
+import { ReceptionPage } from '../pages/reception/ReceptionPage';
 import { ReceptionCashierPage } from '../pages/reception/ReceptionCashierPage';
 import { ReceptionCancelPage } from '../pages/reception/ReceptionCancelPage';
 import { ReceptionShiftReconcilePage } from '../pages/reception/ReceptionShiftReconcilePage';
 import { NursePage } from '../pages/nurse/NursePage';
 import { DoctorPage } from '../pages/doctor/DoctorPage';
+import { DoctorRecordsPage } from '../pages/doctor/DoctorRecordsPage';
 import { RoomResultUploadPage } from '../pages/room/RoomResultUploadPage';
 import { RoomResultsPage } from '../pages/room/RoomResultsPage';
 import { ROLE_MENUS } from '../layouts/menus';
@@ -136,7 +138,9 @@ describe('Staff Web', () => {
       status: 409,
       data: { code: 'VERSION_CONFLICT', currentVersion: 9, detail: 'Đã sửa nơi khác' },
     }));
-    fireEvent.click(await screen.findByRole('button', { name: /Lưu nháp/i }));
+    const saveBtn = screen.getByRole('button', { name: /Lưu nháp/i });
+    await waitFor(() => expect(saveBtn).toBeEnabled());
+    fireEvent.click(saveBtn);
     expect(await screen.findByText(/Xung đột phiên bản dữ liệu \(409\)/i)).toBeInTheDocument();
   });
 
@@ -199,7 +203,9 @@ describe('Staff Web', () => {
       return { status: 200, data: {} };
     });
     renderStaff(<DoctorPage />);
-    fireEvent.click(await screen.findByRole('button', { name: /Lưu nháp/i }));
+    const saveBtn = screen.getByRole('button', { name: /Lưu nháp/i });
+    await waitFor(() => expect(saveBtn).toBeEnabled());
+    fireEvent.click(saveBtn);
     await waitFor(() => expect(sent).toBeDefined());
     expect(sent).toMatchObject({
       version: 'AAAAAAAAB9E=',
@@ -418,17 +424,46 @@ describe('Staff Web', () => {
     expect(await screen.findByText(/Tổng phân tích tế bào máu/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Bắt đầu khám/i }));
-    const finishBtn = await screen.findByRole('button', { name: /Xong lượt tại phòng/i });
+    const finishBtn = screen.getByRole('button', { name: /Xong lượt tại phòng/i });
+    await waitFor(() => expect(finishBtn).toBeEnabled());
     fireEvent.click(finishBtn);
 
-    await waitFor(() => expect(screen.getByText(/Chưa có bệnh nhân đang khám tại phòng/i)).toBeInTheDocument());
+    expect(await screen.findByText('Chưa có bệnh nhân')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Bắt đầu khám/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Xong lượt tại phòng/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Lưu nháp/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Phát hành hồ sơ/i })).toBeDisabled();
+    expect(screen.getByLabelText(/Triệu chứng cơ năng/i)).toBeDisabled();
+    expect(screen.getByRole('tab', { name: /Khám & ICD-10/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Chỉ định & KQ CLS/i })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: /Gọi bệnh nhân tiếp theo/i })).toBeEnabled());
 
-    // Bấm gọi lại khi hàng trống vẫn giữ thông báo 15 phút
+    // Bấm gọi lại khi hàng trống vẫn giữ thông báo 15 phút và giữ nguyên bố cục hai cột cố định
     fireEvent.click(screen.getByRole('button', { name: /Gọi bệnh nhân tiếp theo/i }));
     expect(
       (await screen.findAllByText('Chưa có bệnh nhân chờ. Hệ thống sẽ tự gọi người đầu tiên vào hàng trong 15 phút.')).length,
     ).toBeGreaterThan(0);
+    expect(screen.getByText('Chưa có bệnh nhân')).toBeInTheDocument();
+  });
+
+  it('UI-003: renders fixed two-column layout with disabled encounter controls when room is empty', async () => {
+    staffApiMock.override('GET', '/api/scheduling/staff/rooms/:roomId/queue', () => ({
+      data: { hasMore: false, items: [] },
+    }));
+    renderStaff(<DoctorPage />);
+    expect(await screen.findByText('Chưa có bệnh nhân')).toBeInTheDocument();
+    expect(screen.getByText('Điều phối phòng khám')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Gọi bệnh nhân tiếp theo/i })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /Bắt đầu khám/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Xong lượt tại phòng/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Lưu nháp/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Phát hành hồ sơ/i })).toBeDisabled();
+    expect(screen.getByLabelText(/Triệu chứng cơ năng/i)).toBeDisabled();
+    expect(screen.getByRole('tab', { name: /Khám & ICD-10/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Chỉ định & KQ CLS/i })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Kê đơn thuốc/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Đơn thuốc/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Lịch sử bổ sung/i })).not.toBeInTheDocument();
   });
 
   it('UI-004: callNextDoctorPatient does not fall back to another Called/InProgress ticket when queueTicketId is missing', async () => {
@@ -462,5 +497,157 @@ describe('Staff Web', () => {
 
     const result = await clinicalStaffApi.callNextDoctorPatient('Initial');
     expect(result).toEqual({ encounterId: '', ticketNumber: 'PK01-099' });
+  });
+
+  it('UI-005: ReceptionPage check-in shows ActiveEncounterExists and InvalidAppointmentState server detail clearly', async () => {
+    renderStaff(<ReceptionPage />, ['/reception']);
+    fireEvent.click(screen.getByRole('button', { name: /Tiếp đón khám bệnh/i }));
+
+    const checkboxes = await screen.findAllByRole('checkbox');
+    fireEvent.click(checkboxes[0]);
+
+    // 409 ActiveEncounterExists
+    staffApiMock.override('POST', '/api/scheduling/staff/appointments/:id/check-in', () => ({
+      status: 409,
+      data: { code: 'ActiveEncounterExists', title: 'Không thể xử lý lịch hẹn.' },
+    }));
+    fireEvent.click(screen.getAllByRole('button', { name: /Xác nhận Check-in/i })[0]);
+    expect(
+      await screen.findByText(
+        /Bệnh nhân đang có lượt khám chưa kết thúc \(còn phòng khám\/cận lâm sàng chưa xong\)\. Phải hoàn tất lượt đó trước khi tiếp nhận lịch khác\./i,
+      ),
+    ).toBeInTheDocument();
+
+    // 409 InvalidAppointmentState có detail -> hiện đúng detail
+    staffApiMock.override('POST', '/api/scheduling/staff/appointments/:id/check-in', () => ({
+      status: 409,
+      data: {
+        code: 'InvalidAppointmentState',
+        title: 'Không thể xử lý lịch hẹn.',
+        detail: 'Lịch hẹn đã bị hủy lúc 08:00 sáng nay.',
+      },
+    }));
+    fireEvent.click(screen.getAllByRole('button', { name: /Xác nhận Check-in/i })[0]);
+    expect(await screen.findByText('Lịch hẹn đã bị hủy lúc 08:00 sáng nay.')).toBeInTheDocument();
+
+    // Mã lạ không có detail -> hiện title
+    staffApiMock.override('POST', '/api/scheduling/staff/appointments/:id/check-in', () => ({
+      status: 409,
+      data: { code: 'CustomCheckInError', title: 'Lý do cụ thể từ server' },
+    }));
+    fireEvent.click(screen.getAllByRole('button', { name: /Xác nhận Check-in/i })[0]);
+    expect(await screen.findByText('Lý do cụ thể từ server')).toBeInTheDocument();
+  });
+
+  it('UI-005: DoctorPage removes Lịch sử bổ sung and Backend chưa có API kê đơn, shows Đơn thuốc only when encounter has prescriptions', async () => {
+    // 1. Lượt không có đơn thuốc: ẩn tab Đơn thuốc và Lịch sử bổ sung
+    renderStaff(<DoctorPage />);
+    expect(await screen.findByRole('tab', { name: /Khám & ICD-10/i })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Lịch sử bổ sung/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Kê đơn thuốc/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Đơn thuốc/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Backend chưa có API kê đơn/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Chưa có bổ sung nào sau phát hành/i)).not.toBeInTheDocument();
+
+    // 2. Lượt có đơn thuốc: hiện tab Đơn thuốc (chỉ xem), giữ banner info, không có banner warning
+    staffApiMock.override('GET', '/api/clinical/staff/doctor/encounters/:encounterId/prescriptions', () => ({
+      data: [
+        {
+          items: [
+            {
+              medicationId: 'drug-1',
+              medicationNameSnapshot: 'Amlodipin 5mg',
+              activeIngredientSnapshot: 'Amlodipine',
+              dosage: '1 viên/lần',
+              frequency: '1 lần/ngày',
+              durationDays: 30,
+              quantity: 30,
+              usageInstructions: 'Uống buổi sáng',
+            },
+          ],
+        },
+      ],
+    }));
+
+    renderStaff(<DoctorPage />);
+    const rxTab = await screen.findByRole('tab', { name: /Đơn thuốc/i });
+    fireEvent.click(rxTab);
+    expect(await screen.findByText(/Amlodipin 5mg \(Amlodipine\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Hệ thống chỉ lập đơn, không bán hay cấp phát thuốc/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Backend chưa có API kê đơn/i)).not.toBeInTheDocument();
+  });
+
+  it('UI-007: ReceptionCheckInPage maps 409 ActiveEncounterExists and ReceptionPage/DoctorRecordsPage render Abandoned & Cancelled clearly', async () => {
+    // 1. ReceptionCheckInPage nhận 409 ActiveEncounterExists từ FIX-039
+    staffApiMock.override('POST', '/api/scheduling/staff/appointments/:id/check-in', () => ({
+      status: 409,
+      data: {
+        code: 'ActiveEncounterExists',
+        title: 'Không thể xử lý lịch hẹn.',
+        detail: 'Bệnh nhân còn lượt khám chưa kết thúc.',
+      },
+    }));
+    renderStaff(<ReceptionCheckInPage />);
+    expect(await screen.findByText(/SH-261111-014/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: /Xác nhận Check-in/i }));
+    expect(
+      await screen.findByText(
+        /Bệnh nhân đang có lượt khám chưa kết thúc \(còn phòng khám\/cận lâm sàng chưa xong\)\. Phải hoàn tất lượt đó trước khi tiếp nhận lịch khác\./i,
+      ),
+    ).toBeInTheDocument();
+
+    // 2. ReceptionPage hiển thị trạng thái Cancelled / Completed / Abandoned bằng tiếng Việt rõ ràng
+    staffApiMock.override('GET', '/api/scheduling/staff/appointments/today', () => ({
+      data: {
+        page: 1,
+        pageSize: 50,
+        hasMore: false,
+        items: [
+          {
+            appointmentId: 'apt-can-1',
+            appointmentNumber: 'SH-261208-101',
+            patientId: 'pat-101',
+            doctorId: 'doc-1',
+            assignedRoomId: 'room-001',
+            serviceDate: '2026-12-08',
+            status: 'Cancelled',
+            checkInDeadlineUtc: '2026-12-08T04:00:00Z',
+          },
+          {
+            appointmentId: 'apt-ab-1',
+            appointmentNumber: 'SH-261208-102',
+            patientId: 'pat-102',
+            doctorId: 'doc-1',
+            assignedRoomId: 'room-001',
+            serviceDate: '2026-12-08',
+            status: 'Abandoned',
+            checkInDeadlineUtc: '2026-12-08T04:00:00Z',
+          },
+        ],
+      },
+    }));
+    renderStaff(<ReceptionPage />, ['/reception']);
+    fireEvent.click(screen.getByRole('button', { name: /Tiếp đón khám bệnh/i }));
+    expect((await screen.findAllByText('Đã hủy')).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('Lượt khám đã kết thúc do bỏ dở')).toBeInTheDocument();
+    expect(screen.queryByText(/Vắng mặt \(Trễ\)/i)).not.toBeInTheDocument();
+
+    // 3. DoctorRecordsPage hiển thị Abandoned bằng tiếng Việt dễ hiểu
+    staffApiMock.override('GET', '/api/clinical/staff/doctor/records', () => ({
+      data: {
+        items: [
+          {
+            id: 'enc-old-aban',
+            patientName: 'Nguyễn Minh Tâm',
+            serviceDate: '2026-12-01',
+            diagnosis: 'Chưa kết luận',
+            status: 'Abandoned',
+          },
+        ],
+      },
+    }));
+    renderStaff(<DoctorRecordsPage />, ['/doctor/records']);
+    expect(await screen.findByText('Lượt khám đã kết thúc do bỏ dở')).toBeInTheDocument();
   });
 });
