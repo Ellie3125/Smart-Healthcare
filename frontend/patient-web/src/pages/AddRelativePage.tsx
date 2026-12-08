@@ -1,58 +1,36 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { apiClient } from '../api/client';
-import { Relationship, Gender } from '../types/patient';
+import {
+  extractProfileApiError,
+  ProfileFormFields,
+  type ProfileFormValues,
+  validateProfileForm,
+} from '../components/ProfileFormFields';
+import { Relationship } from '../types/patient';
 
 export const AddRelativePage: React.FC = () => {
   const navigate = useNavigate();
 
-  const [fullName, setFullName] = useState('');
-  const [dateOfBirth, setDateOfBirth] = useState('');
-  const [gender, setGender] = useState<Gender>('Male');
-  const [nationalId, setNationalId] = useState('');
-  const [phoneNumber, setPhoneNumber] = useState('');
-  const [address, setAddress] = useState('');
+  const [values, setValues] = useState<ProfileFormValues>({
+    fullName: '',
+    dateOfBirth: '',
+    gender: 'Male',
+    nationalId: '',
+    phoneNumber: '',
+    address: '',
+  });
   const [relationship, setRelationship] = useState<Relationship>('Child');
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
-  const validate = (): boolean => {
-    const errors: Record<string, string> = {};
-
-    if (!fullName.trim()) errors.fullName = 'Họ và tên người thân không được để trống.';
-    if (fullName.trim().length > 200) errors.fullName = 'Họ và tên tối đa 200 ký tự.';
-
-    if (!dateOfBirth) {
-      errors.dateOfBirth = 'Ngày sinh không được để trống.';
-    } else {
-      const dob = new Date(dateOfBirth);
-      const today = new Date();
-      if (dob > today) errors.dateOfBirth = 'Ngày sinh không thể ở tương lai.';
-      const age = today.getFullYear() - dob.getFullYear();
-      if (age > 120) errors.dateOfBirth = 'Ngày sinh không được quá 120 tuổi.';
-    }
-
-    if (nationalId.trim() && !/^[0-9]{12}$/.test(nationalId.trim())) {
-      errors.nationalId = 'Số CCCD/định danh (nếu có) phải gồm đúng 12 chữ số.';
-    }
-
-    if (!phoneNumber.trim()) {
-      errors.phoneNumber = 'Số điện thoại không được để trống.';
-    } else if (!/^(0|\+84)[0-9]{9,10}$/.test(phoneNumber.replace(/\s/g, ''))) {
-      errors.phoneNumber = 'Số điện thoại không đúng định dạng Việt Nam.';
-    }
-
-    if (!address.trim()) errors.address = 'Địa chỉ thường trú không được để trống.';
-
-    setFieldErrors(errors);
-    return Object.keys(errors).length === 0;
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!validate()) {
+    const errors = validateProfileForm(values, { isRelative: true });
+    setFieldErrors(errors);
+    if (Object.keys(errors).length > 0) {
       setErrorMsg('Vui lòng kiểm tra lại thông tin có lỗi bên dưới.');
       return;
     }
@@ -61,27 +39,20 @@ export const AddRelativePage: React.FC = () => {
     setErrorMsg(null);
 
     const payload = {
-      fullName: fullName.trim(),
-      dateOfBirth: dateOfBirth,
-      gender: gender,
-      nationalId: nationalId.trim() || undefined,
-      phoneNumber: phoneNumber.trim(),
-      address: address.trim(),
-      relationship: relationship,
+      fullName: values.fullName.trim(),
+      dateOfBirth: values.dateOfBirth,
+      gender: values.gender,
+      nationalId: values.nationalId.trim() || undefined,
+      phoneNumber: values.phoneNumber.trim(),
+      address: values.address.trim(),
+      relationship,
     };
 
     try {
       await apiClient.post('/api/patient/profiles', payload);
       navigate('/profiles');
     } catch (err: unknown) {
-      const errorObj = err as { response?: { status?: number; data?: { detail?: string; title?: string } } };
-      if (errorObj.response?.status === 409) {
-        setErrorMsg(errorObj.response.data?.detail || 'Số CCCD đã tồn tại trong hệ thống. Vui lòng liên hệ quầy tiếp tân.');
-      } else if (errorObj.response?.data?.detail) {
-        setErrorMsg(errorObj.response.data.detail);
-      } else {
-        setErrorMsg('Không thể thêm hồ sơ người thân. Vui lòng thử lại sau.');
-      }
+      setErrorMsg(extractProfileApiError(err, 'Không thể thêm hồ sơ người thân. Vui lòng thử lại sau.'));
     } finally {
       setIsSubmitting(false);
     }
@@ -133,108 +104,13 @@ export const AddRelativePage: React.FC = () => {
           </select>
         </div>
 
-        <div>
-          <label className="block text-xs font-semibold text-on-surface mb-1.5" htmlFor="rel-fullname">
-            Họ và tên đầy đủ người thân <span className="text-error">*</span>
-          </label>
-          <input
-            id="rel-fullname"
-            type="text"
-            value={fullName}
-            onChange={(e) => setFullName(e.target.value)}
-            placeholder="Ví dụ: NGUYỄN MINH AN"
-            className={`w-full h-11 px-3.5 rounded-xl border text-sm bg-surface-container-low/55 focus:bg-white transition-colors ${
-              fieldErrors.fullName ? 'border-error bg-error-container/40' : 'border-outline-variant/75 focus:border-primary'
-            } focus:outline-none focus:ring-2 focus:ring-primary/20`}
-          />
-          {fieldErrors.fullName && <p className="text-xs text-error mt-1">{fieldErrors.fullName}</p>}
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs font-semibold text-on-surface mb-1.5" htmlFor="rel-dob">
-              Ngày sinh <span className="text-error">*</span>
-            </label>
-            <input
-              id="rel-dob"
-              type="date"
-              value={dateOfBirth}
-              onChange={(e) => setDateOfBirth(e.target.value)}
-              className={`w-full h-11 px-3.5 rounded-xl border text-sm bg-surface-container-low/55 focus:bg-white transition-colors ${
-                fieldErrors.dateOfBirth ? 'border-error bg-error-container/40' : 'border-outline-variant/75 focus:border-primary'
-              } focus:outline-none focus:ring-2 focus:ring-primary/20`}
-            />
-            {fieldErrors.dateOfBirth && <p className="text-xs text-error mt-1">{fieldErrors.dateOfBirth}</p>}
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-on-surface mb-1.5" htmlFor="rel-gender">
-              Giới tính <span className="text-error">*</span>
-            </label>
-            <select
-              id="rel-gender"
-              value={gender}
-              onChange={(e) => setGender(e.target.value as Gender)}
-              className="w-full h-11 px-3.5 rounded-xl border border-outline-variant/75 bg-surface-container-low/55 focus:bg-white text-sm transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
-            >
-              <option value="Male">Nam</option>
-              <option value="Female">Nữ</option>
-              <option value="Other">Khác</option>
-            </select>
-          </div>
-        </div>
-
-        <div>
-          <label className="block text-xs font-semibold text-on-surface mb-1.5" htmlFor="rel-cccd">
-            Số CCCD / Mã định danh cá nhân (để trống nếu là trẻ em chưa có CCCD)
-          </label>
-          <input
-            id="rel-cccd"
-            type="text"
-            maxLength={12}
-            value={nationalId}
-            onChange={(e) => setNationalId(e.target.value)}
-            placeholder="12 chữ số (không bắt buộc)"
-            className={`w-full h-11 px-3.5 rounded-xl border text-sm bg-surface-container-low/55 focus:bg-white transition-colors ${
-              fieldErrors.nationalId ? 'border-error bg-error-container/40' : 'border-outline-variant/75 focus:border-primary'
-            } focus:outline-none focus:ring-2 focus:ring-primary/20`}
-          />
-          {fieldErrors.nationalId && <p className="text-xs text-error mt-1">{fieldErrors.nationalId}</p>}
-        </div>
-
-        <div>
-          <label className="block text-xs font-semibold text-on-surface mb-1.5" htmlFor="rel-phone">
-            Số điện thoại liên lạc <span className="text-error">*</span>
-          </label>
-          <input
-            id="rel-phone"
-            type="tel"
-            value={phoneNumber}
-            onChange={(e) => setPhoneNumber(e.target.value)}
-            placeholder="Có thể dùng số điện thoại của người đại diện"
-            className={`w-full h-11 px-3.5 rounded-xl border text-sm bg-surface-container-low/55 focus:bg-white transition-colors ${
-              fieldErrors.phoneNumber ? 'border-error bg-error-container/40' : 'border-outline-variant/75 focus:border-primary'
-            } focus:outline-none focus:ring-2 focus:ring-primary/20`}
-          />
-          {fieldErrors.phoneNumber && <p className="text-xs text-error mt-1">{fieldErrors.phoneNumber}</p>}
-        </div>
-
-        <div>
-          <label className="block text-xs font-semibold text-on-surface mb-1.5" htmlFor="rel-address">
-            Địa chỉ thường trú / Nơi ở <span className="text-error">*</span>
-          </label>
-          <input
-            id="rel-address"
-            type="text"
-            value={address}
-            onChange={(e) => setAddress(e.target.value)}
-            placeholder="Số nhà, đường, phường/xã, quận/huyện, tỉnh/TP"
-            className={`w-full h-11 px-3.5 rounded-xl border text-sm bg-surface-container-low/55 focus:bg-white transition-colors ${
-              fieldErrors.address ? 'border-error bg-error-container/40' : 'border-outline-variant/75 focus:border-primary'
-            } focus:outline-none focus:ring-2 focus:ring-primary/20`}
-          />
-          {fieldErrors.address && <p className="text-xs text-error mt-1">{fieldErrors.address}</p>}
-        </div>
+        <ProfileFormFields
+          values={values}
+          onChange={(patch) => setValues((prev) => ({ ...prev, ...patch }))}
+          fieldErrors={fieldErrors}
+          idPrefix="rel"
+          isRelative
+        />
 
         <div className="p-4 bg-[#fef3c7]/70 rounded-xl text-xs text-[#9a5b00] flex items-start gap-2.5">
           <span className="material-symbols-outlined text-[18px] shrink-0 mt-0.5">info</span>

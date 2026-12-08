@@ -80,13 +80,19 @@ export interface PaymentStarted {
   expiresAtUtc: string;
 }
 
-/** Thông tin đã chọn, truyền qua router state từ màn chọn bác sĩ sang màn xác nhận (Backend chưa trả trong tiến trình). */
+/** Thông tin đã chọn, truyền qua router state từ màn đặt lịch sang màn thanh toán dở (Backend chưa trả trong tiến trình). */
 export interface BookingSummary {
   doctorName: string;
   specialtyName: string;
   patientName: string;
   serviceDate: string;
   amount: number;
+  doctorId?: string;
+  doctorRankName?: string;
+  roomName?: string;
+  patientId?: string;
+  specialtyId?: string;
+  rankId?: string;
 }
 
 export interface HoldResponse {

@@ -1,6 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams, Link } from 'react-router-dom';
 import { apiClient } from '../api/client';
+import {
+  extractProfileApiError,
+  ProfileFormFields,
+  type ProfileFormValues,
+  validateProfileForm,
+} from '../components/ProfileFormFields';
 import { PatientProfileDto, Gender, VerificationStatus } from '../types/patient';
 
 export const EditProfilePage: React.FC = () => {
@@ -8,12 +14,14 @@ export const EditProfilePage: React.FC = () => {
   const navigate = useNavigate();
   const isEditing = !!id;
 
-  const [fullName, setFullName] = useState('');
-  const [dateOfBirth, setDateOfBirth] = useState('');
-  const [gender, setGender] = useState<Gender>('Male');
-  const [nationalId, setNationalId] = useState('');
-  const [phoneNumber, setPhoneNumber] = useState('');
-  const [address, setAddress] = useState('');
+  const [values, setValues] = useState<ProfileFormValues>({
+    fullName: '',
+    dateOfBirth: '',
+    gender: 'Male',
+    nationalId: '',
+    phoneNumber: '',
+    address: '',
+  });
   const [status, setStatus] = useState<VerificationStatus>('Pending');
 
   const [isLoading, setIsLoading] = useState(isEditing);
@@ -30,12 +38,14 @@ export const EditProfilePage: React.FC = () => {
         try {
           const res = await apiClient.get<PatientProfileDto>(`/api/patient/profiles/${id}`);
           const p = res.data;
-          setFullName(p.fullName);
-          setDateOfBirth(p.dateOfBirth);
-          setGender(p.gender as Gender);
-          setNationalId(p.nationalId || '');
-          setPhoneNumber(p.phoneNumber);
-          setAddress(p.address);
+          setValues({
+            fullName: p.fullName,
+            dateOfBirth: p.dateOfBirth,
+            gender: p.gender as Gender,
+            nationalId: p.nationalId || '',
+            phoneNumber: p.phoneNumber,
+            address: p.address,
+          });
           setStatus(p.verificationStatus);
         } catch {
           setErrorMsg('Không thể tải thông tin hồ sơ bệnh nhân.');
@@ -47,43 +57,11 @@ export const EditProfilePage: React.FC = () => {
     }
   }, [id, isEditing]);
 
-  const validate = (): boolean => {
-    const errors: Record<string, string> = {};
-
-    if (!isVerified) {
-      if (!fullName.trim()) errors.fullName = 'Họ và tên không được để trống.';
-      if (fullName.trim().length > 200) errors.fullName = 'Họ và tên tối đa 200 ký tự.';
-
-      if (!dateOfBirth) {
-        errors.dateOfBirth = 'Ngày sinh không được để trống.';
-      } else {
-        const dob = new Date(dateOfBirth);
-        const today = new Date();
-        if (dob > today) errors.dateOfBirth = 'Ngày sinh không thể ở tương lai.';
-        const age = today.getFullYear() - dob.getFullYear();
-        if (age > 120) errors.dateOfBirth = 'Ngày sinh không được quá 120 tuổi.';
-      }
-
-      if (nationalId.trim() && !/^[0-9]{12}$/.test(nationalId.trim())) {
-        errors.nationalId = 'Số CCCD/định danh phải gồm đúng 12 chữ số.';
-      }
-    }
-
-    if (!phoneNumber.trim()) {
-      errors.phoneNumber = 'Số điện thoại không được để trống.';
-    } else if (!/^(0|\+84)[0-9]{9,10}$/.test(phoneNumber.replace(/\s/g, ''))) {
-      errors.phoneNumber = 'Số điện thoại không đúng định dạng Việt Nam.';
-    }
-
-    if (!address.trim()) errors.address = 'Địa chỉ thường trú không được để trống.';
-
-    setFieldErrors(errors);
-    return Object.keys(errors).length === 0;
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!validate()) {
+    const errors = validateProfileForm(values, { isVerified });
+    setFieldErrors(errors);
+    if (Object.keys(errors).length > 0) {
       setErrorMsg('Vui lòng kiểm tra lại thông tin có lỗi bên dưới.');
       return;
     }
@@ -94,24 +72,24 @@ export const EditProfilePage: React.FC = () => {
     try {
       if (isEditing && id) {
         const payload = {
-          phoneNumber: phoneNumber.trim(),
-          address: address.trim(),
-          fullName: fullName.trim(),
-          dateOfBirth: dateOfBirth,
-          gender: gender,
-          nationalId: nationalId.trim() || null,
+          phoneNumber: values.phoneNumber.trim(),
+          address: values.address.trim(),
+          fullName: values.fullName.trim(),
+          dateOfBirth: values.dateOfBirth,
+          gender: values.gender,
+          nationalId: values.nationalId.trim() || null,
         };
 
         await apiClient.put(`/api/patient/profiles/${id}`, payload);
         navigate('/profiles');
       } else {
         const payload = {
-          fullName: fullName.trim(),
-          dateOfBirth: dateOfBirth,
-          gender: gender,
-          nationalId: nationalId.trim() || undefined,
-          phoneNumber: phoneNumber.trim(),
-          address: address.trim(),
+          fullName: values.fullName.trim(),
+          dateOfBirth: values.dateOfBirth,
+          gender: values.gender,
+          nationalId: values.nationalId.trim() || undefined,
+          phoneNumber: values.phoneNumber.trim(),
+          address: values.address.trim(),
           relationship: 'Self',
         };
 
@@ -119,14 +97,7 @@ export const EditProfilePage: React.FC = () => {
         navigate('/profiles');
       }
     } catch (err: unknown) {
-      const errorObj = err as { response?: { status?: number; data?: { detail?: string; title?: string } } };
-      if (errorObj.response?.status === 409) {
-        setErrorMsg(errorObj.response.data?.detail || 'Số CCCD đã được đăng ký cho hồ sơ khác. Vui lòng liên hệ quầy tiếp tân.');
-      } else if (errorObj.response?.data?.detail) {
-        setErrorMsg(errorObj.response.data.detail);
-      } else {
-        setErrorMsg('Không thể lưu thông tin hồ sơ. Vui lòng thử lại sau.');
-      }
+      setErrorMsg(extractProfileApiError(err, 'Không thể lưu thông tin hồ sơ. Vui lòng thử lại sau.'));
     } finally {
       setIsSubmitting(false);
     }
@@ -186,122 +157,13 @@ export const EditProfilePage: React.FC = () => {
         onSubmit={handleSubmit}
         className="bg-surface-container-lowest rounded-2xl border border-surface-container-highest/70 shadow-[0_1px_12px_rgba(15,31,24,0.05)] p-6 sm:p-8 space-y-5"
       >
-        <div>
-          <label className="block text-xs font-semibold text-on-surface mb-1.5" htmlFor="edit-name">
-            Họ và tên đầy đủ <span className="text-error">*</span>
-          </label>
-          <input
-            id="edit-name"
-            type="text"
-            disabled={isVerified}
-            value={fullName}
-            onChange={(e) => setFullName(e.target.value)}
-            placeholder="NGUYỄN VĂN AN"
-            className={`w-full h-11 px-3.5 rounded-xl border text-sm transition-colors ${
-              isVerified
-                ? 'bg-surface-container-low text-outline cursor-not-allowed border-transparent'
-                : 'bg-surface-container-low/55 border-outline-variant/75 focus:bg-white focus:border-primary'
-            } ${fieldErrors.fullName ? 'border-error bg-error-container/40' : ''} focus:outline-none focus:ring-2 focus:ring-primary/20`}
-          />
-          {fieldErrors.fullName && <p className="text-xs text-error mt-1">{fieldErrors.fullName}</p>}
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs font-semibold text-on-surface mb-1.5" htmlFor="edit-dob">
-              Ngày sinh <span className="text-error">*</span>
-            </label>
-            <input
-              id="edit-dob"
-              type="date"
-              disabled={isVerified}
-              value={dateOfBirth}
-              onChange={(e) => setDateOfBirth(e.target.value)}
-              className={`w-full h-11 px-3.5 rounded-xl border text-sm transition-colors ${
-                isVerified
-                  ? 'bg-surface-container-low text-outline cursor-not-allowed border-transparent'
-                  : 'bg-surface-container-low/55 border-outline-variant/75 focus:bg-white focus:border-primary'
-              } ${fieldErrors.dateOfBirth ? 'border-error bg-error-container/40' : ''} focus:outline-none focus:ring-2 focus:ring-primary/20`}
-            />
-            {fieldErrors.dateOfBirth && <p className="text-xs text-error mt-1">{fieldErrors.dateOfBirth}</p>}
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-on-surface mb-1.5" htmlFor="edit-gender">
-              Giới tính <span className="text-error">*</span>
-            </label>
-            <select
-              id="edit-gender"
-              disabled={isVerified}
-              value={gender}
-              onChange={(e) => setGender(e.target.value as Gender)}
-              className={`w-full h-11 px-3.5 rounded-xl border text-sm transition-colors ${
-                isVerified
-                  ? 'bg-surface-container-low text-outline cursor-not-allowed border-transparent'
-                  : 'bg-surface-container-low/55 border-outline-variant/75 focus:bg-white focus:border-primary'
-              } focus:outline-none focus:ring-2 focus:ring-primary/20`}
-            >
-              <option value="Male">Nam</option>
-              <option value="Female">Nữ</option>
-              <option value="Other">Khác</option>
-            </select>
-          </div>
-        </div>
-
-        <div>
-          <label className="block text-xs font-semibold text-on-surface mb-1.5" htmlFor="edit-cccd">
-            Số CCCD / Mã định danh cá nhân (cho phép để trống)
-          </label>
-          <input
-            id="edit-cccd"
-            type="text"
-            maxLength={12}
-            disabled={isVerified}
-            value={nationalId}
-            onChange={(e) => setNationalId(e.target.value)}
-            placeholder="12 chữ số"
-            className={`w-full h-11 px-3.5 rounded-xl border text-sm transition-colors ${
-              isVerified
-                ? 'bg-surface-container-low text-outline cursor-not-allowed border-transparent'
-                : 'bg-surface-container-low/55 border-outline-variant/75 focus:bg-white focus:border-primary'
-            } ${fieldErrors.nationalId ? 'border-error bg-error-container/40' : ''} focus:outline-none focus:ring-2 focus:ring-primary/20`}
-          />
-          {fieldErrors.nationalId && <p className="text-xs text-error mt-1">{fieldErrors.nationalId}</p>}
-        </div>
-
-        <div>
-          <label className="block text-xs font-semibold text-on-surface mb-1.5" htmlFor="edit-phone">
-            Số điện thoại liên hệ <span className="text-error">*</span>
-          </label>
-          <input
-            id="edit-phone"
-            type="tel"
-            value={phoneNumber}
-            onChange={(e) => setPhoneNumber(e.target.value)}
-            placeholder="0912345678"
-            className={`w-full h-11 px-3.5 rounded-xl border text-sm bg-surface-container-low/55 focus:bg-white transition-colors ${
-              fieldErrors.phoneNumber ? 'border-error bg-error-container/40' : 'border-outline-variant/75 focus:border-primary'
-            } focus:outline-none focus:ring-2 focus:ring-primary/20`}
-          />
-          {fieldErrors.phoneNumber && <p className="text-xs text-error mt-1">{fieldErrors.phoneNumber}</p>}
-        </div>
-
-        <div>
-          <label className="block text-xs font-semibold text-on-surface mb-1.5" htmlFor="edit-address">
-            Địa chỉ thường trú / Nơi ở hiện tại <span className="text-error">*</span>
-          </label>
-          <input
-            id="edit-address"
-            type="text"
-            value={address}
-            onChange={(e) => setAddress(e.target.value)}
-            placeholder="Số nhà, đường, phường/xã, quận/huyện, tỉnh/TP"
-            className={`w-full h-11 px-3.5 rounded-xl border text-sm bg-surface-container-low/55 focus:bg-white transition-colors ${
-              fieldErrors.address ? 'border-error bg-error-container/40' : 'border-outline-variant/75 focus:border-primary'
-            } focus:outline-none focus:ring-2 focus:ring-primary/20`}
-          />
-          {fieldErrors.address && <p className="text-xs text-error mt-1">{fieldErrors.address}</p>}
-        </div>
+        <ProfileFormFields
+          values={values}
+          onChange={(patch) => setValues((prev) => ({ ...prev, ...patch }))}
+          fieldErrors={fieldErrors}
+          idPrefix="edit"
+          isVerified={isVerified}
+        />
 
         <div className="pt-4 border-t border-surface-container-low flex items-center justify-end gap-3">
           <Link
