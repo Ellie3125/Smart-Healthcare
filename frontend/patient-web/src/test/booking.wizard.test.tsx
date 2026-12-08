@@ -435,12 +435,110 @@ describe('UI-008 Booking Wizard & UX Pipeline (B0–B7)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Sao chép/i }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('PI-OK-01'));
 
-    // B7: thẻ lịch khám có cột ngày, khối số thứ tự, giữ nhãn UI-007
+    // B7: thẻ lịch khám gọn hiện dòng STT và giữ nhãn UI-007
     cleanup();
     renderBookingApp(['/appointments']);
     expect(await screen.findByText('SH-261112-008')).toBeInTheDocument();
-    expect(screen.getAllByText('Số thứ tự').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Cấp khi check-in').length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/STT: cấp khi check-in/i).length).toBeGreaterThan(0);
+  });
+
+  it('UI-011: groups consecutive same-day appointments under one date heading, shows STT 12 when checked-in with number, and hides Reschedule/Cancel on Cancelled', async () => {
+    const listSpy = vi.spyOn(bookingApi, 'listMyAppointments').mockResolvedValue({
+      hasMore: false,
+      items: [
+        {
+          id: 'a1',
+          appointmentCode: 'LH261208-001',
+          patientProfileId: 'prof-self',
+          patientName: 'Nguyễn Minh Tâm',
+          doctorId: 'doc-1',
+          doctorName: 'BS.CKI Trần Quốc Khánh',
+          doctorRankName: 'Bác sĩ CKI',
+          specialtyName: 'Nội tổng quát',
+          roomName: '',
+          serviceDate: '2026-12-08',
+          consultationFee: 150000,
+          status: 'CheckedIn',
+          queueNumber: 12,
+          canReschedule: false,
+          canCancel: false,
+        },
+        {
+          id: 'a2',
+          appointmentCode: 'LH261208-002',
+          patientProfileId: 'prof-mom',
+          patientName: 'Lê Thị Hoa',
+          doctorId: 'doc-2',
+          doctorName: 'ThS.BS Phạm Thu Hà',
+          doctorRankName: 'ThS. Bác sĩ',
+          specialtyName: 'Tim mạch',
+          roomName: '',
+          serviceDate: '2026-12-08',
+          consultationFee: 200000,
+          status: 'Confirmed',
+          queueNumber: null,
+          canReschedule: true,
+          canCancel: true,
+        },
+        {
+          id: 'a3',
+          appointmentCode: 'LH261208-003',
+          patientProfileId: 'prof-pending',
+          patientName: 'Nguyễn Bảo Khang',
+          doctorId: 'doc-4',
+          doctorName: 'BS.CKI Võ Ngọc Linh',
+          doctorRankName: 'Bác sĩ CKI',
+          specialtyName: 'Nhi khoa',
+          roomName: '',
+          serviceDate: '2026-12-08',
+          consultationFee: 150000,
+          status: 'Cancelled',
+          queueNumber: null,
+          canReschedule: false,
+          canCancel: false,
+        },
+        {
+          id: 'a4',
+          appointmentCode: 'LH261207-001',
+          patientProfileId: 'prof-self',
+          patientName: 'Nguyễn Minh Tâm',
+          doctorId: 'doc-1',
+          doctorName: 'BS.CKI Trần Quốc Khánh',
+          doctorRankName: 'Bác sĩ CKI',
+          specialtyName: 'Nội tổng quát',
+          roomName: '',
+          serviceDate: '2026-12-07',
+          consultationFee: 150000,
+          status: 'Completed',
+          queueNumber: null,
+          canReschedule: false,
+          canCancel: false,
+        },
+      ],
+    });
+
+    try {
+      renderBookingApp(['/appointments']);
+      expect(await screen.findByText('LH261208-001')).toBeInTheDocument();
+
+      // 3 lịch ngày 08/12/2026 gom chung đúng 1 tiêu đề "Thứ Ba, 08/12/2026"; lịch 07/12/2026 có tiêu đề thứ hai "Thứ Hai, 07/12/2026"
+      const dateHeadings = screen.getAllByRole('heading', { level: 2 });
+      expect(dateHeadings).toHaveLength(2);
+      expect(dateHeadings[0]).toHaveTextContent(/Thứ Ba,\s*08\/12\/2026/);
+      expect(dateHeadings[1]).toHaveTextContent(/Thứ Hai,\s*07\/12\/2026/);
+
+      // Lịch check-in có queueNumber=12 hiện "STT 12"
+      const cards = screen.getAllByTestId('appointment-card');
+      expect(cards).toHaveLength(4);
+      expect(within(cards[0]).getByText(/STT/i)).toHaveTextContent('STT 12');
+
+      // Lịch Cancelled không có nút Đổi lịch / Hủy lịch
+      expect(within(cards[2]).queryByRole('button', { name: /Đổi lịch/i })).not.toBeInTheDocument();
+      expect(within(cards[2]).queryByRole('button', { name: /Hủy lịch/i })).not.toBeInTheDocument();
+      expect(within(cards[2]).getByRole('button', { name: /Vé QR/i })).toBeInTheDocument();
+    } finally {
+      listSpy.mockRestore();
+    }
   });
 
   it('UI-009: computes weekdays independently of browser timezone for day chips and calendar badges', () => {
