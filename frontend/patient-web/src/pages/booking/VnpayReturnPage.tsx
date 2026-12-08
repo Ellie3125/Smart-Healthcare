@@ -1,8 +1,13 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { AlertCircle, Check, CheckCircle2, Clock, Copy, Info, RefreshCw } from 'lucide-react';
-import { bookingApi, PENDING_PAYMENT_KEY } from '../../api/bookingApi';
+import {
+  bookingApi,
+  clearPendingPaymentSummary,
+  loadPendingPaymentSummary,
+  PENDING_PAYMENT_KEY,
+} from '../../api/bookingApi';
 import {
   Banner,
   Button,
@@ -14,6 +19,9 @@ import {
 import { extractPatientError } from '../../shared/lib/errors';
 import { usePatientHubEvent } from '../../shared/lib/signalr';
 
+const APPOINTMENT_LOOKUP_INTERVAL_MS = 2000;
+const APPOINTMENT_LOOKUP_TIMEOUT_MS = 30000;
+
 /**
  * P10 — Màn Return URL VNPAY.
  * Luôn khởi đầu ở trạng thái "Đang xác minh" (Verifying) và tự động hỏi Backend.
@@ -22,7 +30,10 @@ import { usePatientHubEvent } from '../../shared/lib/signalr';
 export const VnpayReturnPage: React.FC = () => {
   // Yêu cầu thanh toán được ghi lại trước khi chuyển sang VNPAY; query string của Return URL không được dùng làm kết quả.
   const paymentIntentId = sessionStorage.getItem(PENDING_PAYMENT_KEY) ?? '';
+  // Giữ tóm tắt trong state để sau khi dọn sessionStorage vẫn hiển thị đủ chuyên khoa/phòng trên màn hiện tại.
+  const [savedSummary] = useState(() => loadPendingPaymentSummary(paymentIntentId));
   const [copied, setCopied] = useState(false);
+  const [lookupTimedOut, setLookupTimedOut] = useState(false);
 
   const verifyQuery = useQuery({
     queryKey: ['patient', 'vnpay-return', paymentIntentId],
@@ -48,19 +59,72 @@ export const VnpayReturnPage: React.FC = () => {
   );
 
   const result = verifyQuery.data;
-  const appointmentId = result?.appointmentId ?? confirmedId;
+  const directAppointmentId = result?.appointmentId ?? confirmedId;
   const currentState = result?.state ?? (paymentIntentId ? 'Verifying' : 'Unknown');
   const isSuccess = currentState === 'Paid' || currentState === 'AlreadyProcessed';
 
-  const appointmentQuery = useQuery({
-    queryKey: ['patient', 'appointment-item', appointmentId],
-    queryFn: () => bookingApi.getAppointmentItem(appointmentId!),
-    enabled: Boolean(appointmentId) && isSuccess,
+  const canLookupBySummary = Boolean(
+    savedSummary?.patientId && savedSummary?.doctorId && savedSummary?.serviceDate,
+  );
+
+  // Giới hạn thời gian dò lịch hẹn tối đa 30 giây khi IPN đã xong trước lúc trình duyệt quay về.
+  useEffect(() => {
+    if (!isSuccess || directAppointmentId || !canLookupBySummary || lookupTimedOut) return;
+    const timer = window.setTimeout(() => setLookupTimedOut(true), APPOINTMENT_LOOKUP_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
+  }, [isSuccess, directAppointmentId, canLookupBySummary, lookupTimedOut]);
+
+  const lookupQuery = useQuery({
+    queryKey: [
+      'patient',
+      'vnpay-return-lookup',
+      paymentIntentId,
+      savedSummary?.patientId,
+      savedSummary?.doctorId,
+      savedSummary?.serviceDate,
+    ],
+    queryFn: async () => {
+      const page = await bookingApi.listMyAppointments({ page: 1, pageSize: 20 });
+      const targetDate = (savedSummary?.serviceDate ?? '').slice(0, 10);
+      return (
+        page.items.find(
+          (a) =>
+            a.status !== 'Cancelled' &&
+            a.patientProfileId === savedSummary?.patientId &&
+            a.doctorId === savedSummary?.doctorId &&
+            a.serviceDate.slice(0, 10) === targetDate,
+        ) ?? null
+      );
+    },
+    enabled: isSuccess && !directAppointmentId && canLookupBySummary && !lookupTimedOut,
+    refetchInterval: (query) => (query.state.data || lookupTimedOut ? false : APPOINTMENT_LOOKUP_INTERVAL_MS),
   });
-  const appointment = appointmentQuery.data;
+
+  const matchedAppointment = lookupQuery.data ?? null;
+  const appointmentId = directAppointmentId ?? matchedAppointment?.id ?? null;
+
+  const appointmentQuery = useQuery({
+    queryKey: ['patient', 'appointment-item', directAppointmentId],
+    queryFn: () => bookingApi.getAppointmentItem(directAppointmentId!),
+    enabled: Boolean(directAppointmentId) && isSuccess,
+  });
+
+  const appointment = appointmentQuery.data ?? matchedAppointment;
+
+  // Dọn khóa tóm tắt khi đã tìm thấy lịch hoặc khi thanh toán thất bại/hết hạn.
+  useEffect(() => {
+    if (appointmentId || currentState === 'Failed' || currentState === 'Expired') {
+      clearPendingPaymentSummary();
+    }
+  }, [appointmentId, currentState]);
 
   const displayCode = appointment?.appointmentCode || result?.vnpTxnRef || '';
-  const displayFee = appointment?.consultationFee ?? result?.amount;
+  const displayPatientName = appointment?.patientName || savedSummary?.patientName || '';
+  const displayServiceDate = appointment?.serviceDate || savedSummary?.serviceDate || '';
+  const displaySpecialtyName = appointment?.specialtyName || savedSummary?.specialtyName || '';
+  const displayDoctorName = appointment?.doctorName || savedSummary?.doctorName || '';
+  const displayRoomName = appointment?.roomName || savedSummary?.roomName || '';
+  const displayFee = appointment?.consultationFee ?? savedSummary?.amount ?? result?.amount;
 
   const handleCopyCode = async () => {
     if (!displayCode) return;
@@ -74,6 +138,8 @@ export const VnpayReturnPage: React.FC = () => {
   };
 
   if (isSuccess) {
+    const showDelayedSyncBanner = !appointment && (!canLookupBySummary || lookupTimedOut);
+
     return (
       <div className="mx-auto max-w-2xl space-y-5">
         <Card>
@@ -125,13 +191,13 @@ export const VnpayReturnPage: React.FC = () => {
               <dl className="grid gap-3 sm:grid-cols-2 text-sm">
                 <div className="rounded-xl bg-surface-container-low/75 p-3.5">
                   <dt className="text-xs text-on-surface-variant">Người khám</dt>
-                  <dd className="mt-0.5 font-semibold text-on-surface">{appointment?.patientName || '—'}</dd>
+                  <dd className="mt-0.5 font-semibold text-on-surface">{displayPatientName || '—'}</dd>
                 </div>
                 <div className="rounded-xl bg-surface-container-low/75 p-3.5">
                   <dt className="text-xs text-on-surface-variant">Ngày khám</dt>
                   <dd className="mt-0.5 font-semibold text-on-surface">
-                    {appointment?.serviceDate ? (
-                      <DateTimeText value={appointment.serviceDate} mode="date" />
+                    {displayServiceDate ? (
+                      <DateTimeText value={displayServiceDate} mode="date" />
                     ) : (
                       'Đang đồng bộ'
                     )}
@@ -139,16 +205,16 @@ export const VnpayReturnPage: React.FC = () => {
                 </div>
                 <div className="rounded-xl bg-surface-container-low/75 p-3.5">
                   <dt className="text-xs text-on-surface-variant">Chuyên khoa</dt>
-                  <dd className="mt-0.5 font-semibold text-on-surface">{appointment?.specialtyName || '—'}</dd>
+                  <dd className="mt-0.5 font-semibold text-on-surface">{displaySpecialtyName || '—'}</dd>
                 </div>
                 <div className="rounded-xl bg-surface-container-low/75 p-3.5">
                   <dt className="text-xs text-on-surface-variant">Bác sĩ</dt>
-                  <dd className="mt-0.5 font-semibold text-on-surface">{appointment?.doctorName || '—'}</dd>
+                  <dd className="mt-0.5 font-semibold text-on-surface">{displayDoctorName || '—'}</dd>
                 </div>
                 <div className="rounded-xl bg-surface-container-low/75 p-3.5">
                   <dt className="text-xs text-on-surface-variant">Phòng khám</dt>
                   <dd className="mt-0.5 font-semibold text-on-surface">
-                    {appointment?.roomName || 'Thông báo khi check-in'}
+                    {displayRoomName || 'Thông báo khi check-in'}
                   </dd>
                 </div>
                 <div className="rounded-xl bg-secondary-container/45 p-3.5">
@@ -160,7 +226,20 @@ export const VnpayReturnPage: React.FC = () => {
               </dl>
             </div>
 
-            {!appointment ? (
+            {showDelayedSyncBanner ? (
+              <Banner
+                tone="info"
+                action={
+                  <Link to="/appointments">
+                    <Button size="sm" variant="primary">
+                      Xem lịch khám
+                    </Button>
+                  </Link>
+                }
+              >
+                Lịch khám sẽ hiện trong Lịch của tôi sau ít phút.
+              </Banner>
+            ) : !appointment ? (
               <Banner tone="info">Đang xác nhận lịch khám, vui lòng đợi vài giây.</Banner>
             ) : null}
 

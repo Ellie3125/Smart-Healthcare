@@ -74,17 +74,17 @@ describe('AppointmentsUpdated qua /hubs/patient', () => {
       data: { paymentIntentId: 'pi-test-02', intentNumber: 'PI-TEST-02', amount: 150000, status: 'Succeeded', paidAtUtc: '2026-11-19T10:00:00Z' },
     }));
     renderPage(<VnpayReturnPage />);
-    expect(await screen.findByText(/Đang xác nhận lịch khám, vui lòng đợi vài giây/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Xem lịch khám/i })).toBeInTheDocument();
+    expect(await screen.findByText(/Lịch khám sẽ hiện trong Lịch của tôi sau ít phút/i)).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /Xem lịch khám/i }).length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: /Xem phiếu khám/i })).not.toBeInTheDocument();
 
     // Sự kiện hủy lịch khác không được hiện như lịch vừa xác nhận.
     act(() => hub.handlers.get('AppointmentsUpdated')!({ appointmentId: 'apt-1', kind: 'AppointmentCancelled' }));
-    expect(screen.getByText(/Đang xác nhận lịch khám, vui lòng đợi vài giây/i)).toBeInTheDocument();
+    expect(screen.getByText(/Lịch khám sẽ hiện trong Lịch của tôi sau ít phút/i)).toBeInTheDocument();
     act(() => hub.handlers.get('AppointmentsUpdated')!({ appointmentId: 'apt-1', kind: 'AppointmentConfirmed' }));
 
     expect(await screen.findByText(/BS\.CKI Trần Quốc Khánh/)).toBeInTheDocument();
-    expect(screen.queryByText(/Đang xác nhận lịch khám, vui lòng đợi vài giây/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Lịch khám sẽ hiện trong Lịch của tôi sau ít phút/i)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Xem phiếu khám/i })).toBeInTheDocument();
   });
 

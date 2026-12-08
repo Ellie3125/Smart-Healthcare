@@ -14,7 +14,7 @@ import {
   Stethoscope,
   UserPlus,
 } from 'lucide-react';
-import { bookingApi, PENDING_PAYMENT_KEY } from '../../api/bookingApi';
+import { bookingApi, PENDING_PAYMENT_KEY, savePendingPaymentSummary } from '../../api/bookingApi';
 import { patientGet } from '../../shared/lib/http';
 import { CATALOG_CACHE_OPTIONS } from '../../shared/api/cacheTimes';
 import { getVNDateISO } from '../../shared/lib/datetime';
@@ -257,6 +257,17 @@ export const BookingDoctorsPage: React.FC = () => {
     },
     onSuccess: ({ checkout }) => {
       sessionStorage.setItem(PENDING_PAYMENT_KEY, checkout.paymentIntentId);
+      savePendingPaymentSummary(checkout.paymentIntentId, {
+        patientId: activePatientId,
+        patientName: selectedProfile?.fullName ?? '',
+        specialtyName: selectedSpecialtyLabel,
+        doctorId,
+        doctorName: selectedDoctorName,
+        doctorRankName: selectedDoctorRankName,
+        roomName: selectedDoctorRoomName,
+        serviceDate: effectiveDate,
+        amount: selectedDoctorFee ?? 0,
+      });
       setConfirmOpen(false);
       if (checkout.paymentUrl.startsWith('/')) {
         navigate(checkout.paymentUrl);

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { CreditCard, ShieldCheck } from 'lucide-react';
-import { bookingApi, PENDING_PAYMENT_KEY } from '../../api/bookingApi';
+import { bookingApi, PENDING_PAYMENT_KEY, savePendingPaymentSummary } from '../../api/bookingApi';
 import type { BookingSummary } from '../../types/booking';
 import {
   Banner,
@@ -49,6 +49,7 @@ export const BookingConfirmPage: React.FC = () => {
     mutationFn: () => bookingApi.createVnpayCheckout(bookingAttemptId),
     onSuccess: (res) => {
       sessionStorage.setItem(PENDING_PAYMENT_KEY, res.paymentIntentId);
+      savePendingPaymentSummary(res.paymentIntentId, summary);
       if (res.paymentUrl.startsWith('/')) {
         navigate(res.paymentUrl);
       } else {
