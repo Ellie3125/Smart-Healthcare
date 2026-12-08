@@ -24,11 +24,11 @@ function createAppQueryClient() {
   });
 }
 
-function renderWithClient(client: QueryClient, ui: React.ReactElement) {
+function renderWithClient(client: QueryClient, ui: React.ReactElement, initialUrl = '/booking?step=3&specialtyId=spec-1') {
   return render(
     <QueryClientProvider client={client}>
       <ToastProvider>
-        <MemoryRouter initialEntries={['/booking']}>
+        <MemoryRouter initialEntries={[initialUrl]}>
           <Routes>
             <Route path="/booking" element={ui} />
           </Routes>
@@ -99,7 +99,6 @@ describe('Patient Web catalog query cache', () => {
     // Lần mount 1
     const first = renderWithClient(client, <BookingDoctorsPage />);
     expect(await screen.findByText(/BS\.CKI Trần Quốc Khánh/i)).toBeInTheDocument();
-    expect(await screen.findByRole('option', { name: 'Nội tổng quát' })).toBeInTheDocument();
     expect(await screen.findByRole('option', { name: 'Bác sĩ CKI' })).toBeInTheDocument();
     expect(specialtiesCalls).toBe(1);
     expect(ranksCalls).toBe(1);
@@ -113,11 +112,11 @@ describe('Patient Web catalog query cache', () => {
     expect(specialtiesCalls).toBe(1);
     expect(ranksCalls).toBe(1);
 
-    // Đổi bộ lọc specialtyId tạo query key riêng và gọi API với tham số mới
-    const specialtySelect = screen.getByLabelText(/Chuyên khoa/i);
-    fireEvent.change(specialtySelect, { target: { value: 'spec-2' } });
+    // Đổi bộ lọc học hàm tạo query key riêng và gọi API với tham số mới
+    const rankSelect = screen.getByLabelText(/Học hàm \/ Học vị/i);
+    fireEvent.change(rankSelect, { target: { value: 'rank-2' } });
     await waitFor(() => expect(doctorQueries).toHaveLength(3));
-    expect(doctorQueries[2]).toContain('specialtyId=spec-2');
+    expect(doctorQueries[2]).toContain('doctorRankId=rank-2');
     expect(specialtiesCalls).toBe(1);
     expect(ranksCalls).toBe(1);
 
@@ -153,7 +152,7 @@ describe('Patient Web catalog query cache', () => {
       </AuthProvider>,
     );
 
-    expect(await screen.findByRole('option', { name: 'Nội tổng quát' })).toBeInTheDocument();
+    expect(await screen.findByRole('option', { name: 'Bác sĩ CKI' })).toBeInTheDocument();
     expect(specialtiesCalls).toBe(1);
     expect(ranksCalls).toBe(1);
     expect(client.getQueryCache().getAll().length).toBeGreaterThan(0);
@@ -168,7 +167,7 @@ describe('Patient Web catalog query cache', () => {
 
     // Người dùng sau mở lại trang phải gọi API mới thay vì đọc cache cũ
     const nextView = renderWithClient(client, <BookingDoctorsPage />);
-    expect(await screen.findByRole('option', { name: 'Nội tổng quát' })).toBeInTheDocument();
+    expect(await screen.findByRole('option', { name: 'Bác sĩ CKI' })).toBeInTheDocument();
     expect(specialtiesCalls).toBe(2);
     expect(ranksCalls).toBe(2);
     nextView.unmount();

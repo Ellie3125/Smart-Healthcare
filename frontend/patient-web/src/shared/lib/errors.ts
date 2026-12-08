@@ -25,10 +25,17 @@ export class PatientApiError extends Error {
 
 const PATIENT_ERROR_MAP: Record<string, string> = {
   SLOT_FULL: 'Bác sĩ đã hết suất khám trong ngày này. Vui lòng chọn ngày hoặc bác sĩ khác.',
+  FULL: 'Bác sĩ đã hết suất khám trong ngày này. Vui lòng chọn ngày hoặc bác sĩ khác.',
   QUOTA_EXCEEDED: 'Bác sĩ đã hết suất khám trong ngày này. Vui lòng chọn ngày hoặc bác sĩ khác.',
+  ALREADYCLAIMED: 'Suất khám vừa được người khác giữ. Vui lòng chọn bác sĩ hoặc ngày khác.',
+  DAYCLOSED: 'Ngày khám này đã đóng nhận lịch. Vui lòng chọn ngày khác.',
+  CUTOFFPASSED: 'Đã quá thời hạn đặt lịch cho ngày này. Vui lòng chọn ngày khác.',
+  PATIENTNOTFOUND: 'Không tìm thấy hồ sơ người khám hợp lệ. Vui lòng kiểm tra lại hồ sơ.',
   ALREADY_BOOKED_SAME_DAY: 'Hồ sơ này đã có lịch khám trong cùng ngày. Mỗi người chỉ giữ tối đa một lịch trong ngày.',
   BOOKING_CONFLICT_SAME_DAY: 'Hồ sơ này đã có lịch khám trong cùng ngày.',
   HOLD_EXPIRED: 'Phiên giữ chỗ 5 phút đã hết hạn. Vui lòng đặt lại từ đầu.',
+  HOLDEXPIRED: 'Phiên giữ chỗ 5 phút đã hết hạn. Vui lòng đặt lại từ đầu.',
+  INVALIDATTEMPTSTATE: 'Phiên đặt lịch không còn hiệu lực. Vui lòng chọn lại lịch khám.',
   PAYMENT_EXPIRED: 'Phiên thanh toán đã hết hạn. Vui lòng tạo lại yêu cầu thanh toán.',
   RESCHEDULE_CUTOFF_PASSED: 'Đã quá mốc 05:00 sáng ngày khám nên không thể đổi lịch trực tuyến.',
   RESCHEDULE_DIFFERENT_FEE: 'Chỉ hỗ trợ đổi sang bác sĩ hoặc ngày khám có cùng mức phí khám.',

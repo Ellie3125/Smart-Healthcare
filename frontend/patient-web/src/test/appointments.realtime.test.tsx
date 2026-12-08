@@ -74,19 +74,18 @@ describe('AppointmentsUpdated qua /hubs/patient', () => {
       data: { paymentIntentId: 'pi-test-02', intentNumber: 'PI-TEST-02', amount: 150000, status: 'Succeeded', paidAtUtc: '2026-11-19T10:00:00Z' },
     }));
     renderPage(<VnpayReturnPage />);
-    expect(await screen.findByText('Đang xác nhận lịch khám, vui lòng đợi vài giây')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Về lịch khám của tôi/i })).toBeInTheDocument();
-    expect(screen.queryByText(/Lịch khám đã được xác nhận/i)).not.toBeInTheDocument();
+    expect(await screen.findByText(/Đang xác nhận lịch khám, vui lòng đợi vài giây/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Xem lịch khám/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Xem phiếu khám/i })).not.toBeInTheDocument();
 
     // Sự kiện hủy lịch khác không được hiện như lịch vừa xác nhận.
     act(() => hub.handlers.get('AppointmentsUpdated')!({ appointmentId: 'apt-1', kind: 'AppointmentCancelled' }));
-    expect(screen.getByText('Đang xác nhận lịch khám, vui lòng đợi vài giây')).toBeInTheDocument();
+    expect(screen.getByText(/Đang xác nhận lịch khám, vui lòng đợi vài giây/i)).toBeInTheDocument();
     act(() => hub.handlers.get('AppointmentsUpdated')!({ appointmentId: 'apt-1', kind: 'AppointmentConfirmed' }));
 
-    expect(await screen.findByText(/Lịch khám đã được xác nhận/i)).toBeInTheDocument();
-    expect(screen.queryByText('Đang xác nhận lịch khám, vui lòng đợi vài giây')).not.toBeInTheDocument();
-    expect(screen.getByText(/BS.CKI Trần Quốc Khánh/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Xem vé khám QR/i })).toBeInTheDocument();
+    expect(await screen.findByText(/BS\.CKI Trần Quốc Khánh/)).toBeInTheDocument();
+    expect(screen.queryByText(/Đang xác nhận lịch khám, vui lòng đợi vài giây/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Xem phiếu khám/i })).toBeInTheDocument();
   });
 
   it('trang Hành trình hôm nay ẩn badge kết nối và vẫn nhận QueueCalled, JourneyUpdated, tự nối lại', async () => {
