@@ -58,6 +58,15 @@ export function addDaysISO(baseIso: string, deltaDays: number): string {
 
 const WEEKDAY_SHORT = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'] as const;
 
+function getWeekdayShortFromISO(dateIso: string): string | null {
+  const datePart = dateIso.slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(datePart)) return null;
+  const [y, m, d] = datePart.split('-').map(Number);
+  const utc = new Date(Date.UTC(y, m - 1, d));
+  if (Number.isNaN(utc.getTime())) return null;
+  return WEEKDAY_SHORT[utc.getUTCDay()] ?? null;
+}
+
 export interface DayChipOption {
   iso: string;
   topLabel: string;
@@ -68,8 +77,7 @@ export function getNext7VNDays(baseDateIso: string = getVNDateISO()): DayChipOpt
   const items: DayChipOption[] = [];
   for (let i = 0; i < 7; i += 1) {
     const iso = addDaysISO(baseDateIso, i);
-    const d = new Date(`${iso}T00:00:00+07:00`);
-    const weekday = WEEKDAY_SHORT[d.getDay()] ?? '';
+    const weekday = getWeekdayShortFromISO(iso) ?? '';
     const [, mm, dd] = iso.split('-');
     items.push({
       iso,
@@ -82,13 +90,13 @@ export function getNext7VNDays(baseDateIso: string = getVNDateISO()): DayChipOpt
 
 export function formatCalendarBadge(iso: string): { weekday: string; day: string; monthYear: string } {
   const datePart = iso.slice(0, 10);
-  const d = new Date(`${datePart}T00:00:00+07:00`);
-  if (Number.isNaN(d.getTime())) {
+  const weekday = getWeekdayShortFromISO(datePart);
+  if (!weekday) {
     return { weekday: '—', day: '--', monthYear: '' };
   }
   const [yyyy, mm, dd] = datePart.split('-');
   return {
-    weekday: WEEKDAY_SHORT[d.getDay()] ?? '',
+    weekday,
     day: dd ?? '--',
     monthYear: `Thg ${Number(mm)}, ${yyyy}`,
   };
