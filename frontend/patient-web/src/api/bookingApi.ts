@@ -29,6 +29,67 @@ import type { PublicDisplayBoardDto } from '../types/assistant';
  */
 /** Khóa sessionStorage giữ PaymentIntent đang chờ, để màn Return URL hỏi lại trạng thái từ Backend. */
 export const PENDING_PAYMENT_KEY = 'patient_pending_payment';
+/** Khóa sessionStorage giữ tóm tắt lịch khám (không chứa thông tin nhạy cảm) gắn theo paymentIntentId. */
+export const PENDING_PAYMENT_SUMMARY_KEY = 'patient_pending_payment_summary';
+
+interface StoredPendingPaymentSummary {
+  paymentIntentId: string;
+  summary: Partial<{
+    patientId: string;
+    patientName: string;
+    specialtyName: string;
+    doctorId: string;
+    doctorName: string;
+    doctorRankName: string;
+    roomName: string;
+    serviceDate: string;
+    amount: number;
+  }>;
+}
+
+export function savePendingPaymentSummary(
+  paymentIntentId: string,
+  summary: StoredPendingPaymentSummary['summary'] | null | undefined,
+): void {
+  if (!paymentIntentId || !summary) {
+    sessionStorage.removeItem(PENDING_PAYMENT_SUMMARY_KEY);
+    return;
+  }
+  const safeSummary: StoredPendingPaymentSummary['summary'] = {
+    patientId: summary.patientId,
+    patientName: summary.patientName,
+    specialtyName: summary.specialtyName,
+    doctorId: summary.doctorId,
+    doctorName: summary.doctorName,
+    doctorRankName: summary.doctorRankName,
+    roomName: summary.roomName,
+    serviceDate: summary.serviceDate,
+    amount: summary.amount,
+  };
+  sessionStorage.setItem(
+    PENDING_PAYMENT_SUMMARY_KEY,
+    JSON.stringify({ paymentIntentId, summary: safeSummary } satisfies StoredPendingPaymentSummary),
+  );
+}
+
+export function loadPendingPaymentSummary(
+  paymentIntentId: string,
+): StoredPendingPaymentSummary['summary'] | null {
+  if (!paymentIntentId) return null;
+  try {
+    const raw = sessionStorage.getItem(PENDING_PAYMENT_SUMMARY_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredPendingPaymentSummary> | null;
+    if (!parsed || parsed.paymentIntentId !== paymentIntentId || !parsed.summary) return null;
+    return parsed.summary;
+  } catch {
+    return null;
+  }
+}
+
+export function clearPendingPaymentSummary(): void {
+  sessionStorage.removeItem(PENDING_PAYMENT_SUMMARY_KEY);
+}
 
 // Dạng thật của `GET /api/scheduling/patient/doctors` (`docs/api/scheduling.md` §4.3).
 interface ApiDoctorItem {
