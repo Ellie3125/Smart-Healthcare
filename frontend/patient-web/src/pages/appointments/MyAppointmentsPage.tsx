@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { QrCode, RefreshCw, XCircle } from 'lucide-react';
@@ -6,6 +6,7 @@ import { bookingApi } from '../../api/bookingApi';
 import {
   Button,
   Card,
+  DateTimeText,
   EmptyState,
   ErrorState,
   MoneyText,
@@ -18,6 +19,22 @@ import { extractPatientError } from '../../shared/lib/errors';
 import { getVNDateISO } from '../../shared/lib/datetime';
 import { usePatientHubEvent } from '../../shared/lib/signalr';
 import { formatCalendarBadge } from '../booking/bookingFlow';
+import type { PatientAppointmentItem } from '../../types/booking';
+
+const WEEKDAY_FULL_MAP: Record<string, string> = {
+  CN: 'Chủ Nhật',
+  T2: 'Thứ Hai',
+  T3: 'Thứ Ba',
+  T4: 'Thứ Tư',
+  T5: 'Thứ Năm',
+  T6: 'Thứ Sáu',
+  T7: 'Thứ Bảy',
+};
+
+function getFullWeekdayLabel(dateIso: string): string {
+  const short = formatCalendarBadge(dateIso).weekday;
+  return WEEKDAY_FULL_MAP[short] ?? short;
+}
 
 export const MyAppointmentsPage: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<string>('');
@@ -42,6 +59,20 @@ export const MyAppointmentsPage: React.FC = () => {
 
   const items = query.data?.items ?? [];
   const todayIso = getVNDateISO();
+
+  const groupedByDate = useMemo(() => {
+    const groups: { dateKey: string; items: PatientAppointmentItem[] }[] = [];
+    for (const apt of items) {
+      const dateKey = (apt.serviceDate || '').slice(0, 10);
+      const last = groups[groups.length - 1];
+      if (last && last.dateKey === dateKey) {
+        last.items.push(apt);
+      } else {
+        groups.push({ dateKey, items: [apt] });
+      }
+    }
+    return groups;
+  }, [items]);
 
   const confirmedCount = items.filter((a) => a.status === 'Confirmed' || a.status === 'PendingPayment').length;
   const checkedInCount = items.filter((a) => a.status === 'CheckedIn').length;
@@ -142,106 +173,120 @@ export const MyAppointmentsPage: React.FC = () => {
           }
         />
       ) : (
-        <div className="space-y-4">
-          {items.map((apt) => {
-            const isPastDate = Boolean(apt.serviceDate && apt.serviceDate.slice(0, 10) < todayIso);
-            const isPastCheckedIn = apt.status === 'CheckedIn' && isPastDate;
-            const cal = formatCalendarBadge(apt.serviceDate);
-            const hasQueueNumber = apt.status === 'CheckedIn' && Boolean(apt.queueNumber);
+        <div className="space-y-5">
+          {groupedByDate.map((group) => {
+            const isToday = group.dateKey === todayIso;
+            const fullWeekday = getFullWeekdayLabel(group.dateKey);
 
             return (
-              <section
-                key={apt.id}
-                className="rounded-2xl border border-surface-container-highest/70 bg-surface-container-lowest shadow-[0_1px_10px_rgba(15,31,24,0.04)] hover:border-primary/40 transition-colors overflow-hidden"
-              >
-                <div className="flex flex-col sm:flex-row">
-                  {/* Cột ngày khám bên trái (mobile: dải ngang trên đầu thẻ) */}
-                  <div className="flex sm:flex-col items-center justify-between sm:justify-center gap-2 bg-surface-container-low/80 px-4 py-3 sm:w-28 sm:shrink-0 sm:border-r border-b sm:border-b-0 border-surface-container-highest/50 text-center">
-                    <span className="text-xs font-semibold uppercase tracking-wide text-primary">
-                      {cal.weekday}
+              <div key={group.dateKey || 'unknown'} className="space-y-2">
+                <h2 className="flex items-center gap-2 text-sm font-semibold text-on-surface px-1">
+                  <span>
+                    {fullWeekday}, <DateTimeText value={group.dateKey} mode="date" />
+                  </span>
+                  {isToday ? (
+                    <span className="rounded-full bg-secondary-container/80 px-2 py-0.5 text-[11px] font-semibold text-[#005231]">
+                      Hôm nay
                     </span>
-                    <span className="text-2xl sm:text-3xl font-bold leading-none text-on-surface tabular-nums">
-                      {cal.day}
-                    </span>
-                    <span className="text-xs font-medium text-on-surface-variant tabular-nums">
-                      {cal.monthYear}
-                    </span>
-                  </div>
+                  ) : null}
+                </h2>
 
-                  {/* Nội dung giữa + phải + hàng nút dưới */}
-                  <div className="flex-1 p-4 sm:p-5 space-y-4 min-w-0">
-                    <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
-                      {/* Giữa: người khám, bác sĩ, phòng, phí */}
-                      <div className="space-y-1.5 min-w-0 flex-1">
-                        <h3 className="text-base sm:text-lg font-semibold text-on-surface break-words">
-                          {apt.doctorName}
-                        </h3>
-                        {(apt.patientName || apt.specialtyName) ? (
-                          <p className="text-sm text-on-surface-variant">
-                            {apt.patientName ? (
-                              <>
-                                Người khám: <strong className="text-on-surface">{apt.patientName}</strong>
-                              </>
+                <div className="space-y-2">
+                  {group.items.map((apt) => {
+                    const isPastDate = Boolean(apt.serviceDate && apt.serviceDate.slice(0, 10) < todayIso);
+                    const isPastCheckedIn = apt.status === 'CheckedIn' && isPastDate;
+                    const hasQueueNumber = apt.status === 'CheckedIn' && Boolean(apt.queueNumber);
+
+                    return (
+                      <section
+                        key={apt.id}
+                        data-testid="appointment-card"
+                        className="rounded-2xl border border-surface-container-highest/70 bg-surface-container-lowest px-3 py-3 md:px-4 md:py-3 shadow-[0_1px_6px_rgba(15,31,24,0.04)] hover:border-primary/40 transition-colors"
+                      >
+                        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2 md:gap-4">
+                          {/* Trái: Bác sĩ + dòng thông tin nhỏ */}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-start justify-between gap-2 md:block">
+                              <h3 className="text-base font-semibold text-on-surface leading-snug truncate">
+                                {apt.doctorName}
+                              </h3>
+                              <div className="shrink-0 md:hidden">
+                                <StatusPill status={apt.status} />
+                              </div>
+                            </div>
+                            <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-on-surface-variant">
+                              {apt.patientName ? (
+                                <span className="font-medium text-on-surface">{apt.patientName}</span>
+                              ) : null}
+                              {apt.patientName ? <span aria-hidden="true">·</span> : null}
+                              {apt.specialtyName ? (
+                                <>
+                                  <span>{apt.specialtyName}</span>
+                                  <span aria-hidden="true">·</span>
+                                </>
+                              ) : null}
+                              {apt.roomName ? (
+                                <>
+                                  <span>{apt.roomName}</span>
+                                  <span aria-hidden="true">·</span>
+                                </>
+                              ) : null}
+                              <MoneyText amount={apt.consultationFee} className="font-semibold text-primary" />
+                              <span aria-hidden="true">·</span>
+                              <span className="font-mono text-xs text-on-surface-variant">{apt.appointmentCode}</span>
+                            </p>
+                          </div>
+
+                          {/* Giữa: StatusPill (desktop) + 1 dòng STT nhỏ */}
+                          <div className="flex md:flex-col items-center md:items-end justify-between md:justify-center gap-1 shrink-0">
+                            <div className="hidden md:block">
+                              <StatusPill status={apt.status} />
+                            </div>
+                            <p className="text-xs text-on-surface-variant whitespace-nowrap">
+                              {hasQueueNumber ? (
+                                <>
+                                  STT <strong className="font-bold text-primary tabular-nums">{apt.queueNumber}</strong>
+                                </>
+                              ) : (
+                                'STT: cấp khi check-in'
+                              )}
+                            </p>
+                          </div>
+
+                          {/* Phải: các nút size="sm" cùng hàng */}
+                          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                            <Link to={`/appointments/${apt.id}/ticket`}>
+                              <Button variant="secondary" size="sm" leftIcon={<QrCode className="h-3.5 w-3.5" />}>
+                                Vé QR
+                              </Button>
+                            </Link>
+                            {apt.canReschedule ? (
+                              <Link to={`/appointments/${apt.id}/reschedule`}>
+                                <Button variant="outline" size="sm" leftIcon={<RefreshCw className="h-3.5 w-3.5" />}>
+                                  Đổi lịch
+                                </Button>
+                              </Link>
                             ) : null}
-                            {apt.patientName && apt.specialtyName ? ' • ' : null}
-                            {apt.specialtyName}
-                          </p>
-                        ) : null}
-                        <p className="text-sm text-on-surface-variant">
-                          {apt.roomName ? `${apt.roomName} • ` : ''}Phí khám:{' '}
-                          <MoneyText amount={apt.consultationFee} className="font-semibold text-primary" />
-                        </p>
+                            {apt.canCancel ? (
+                              <Link to={`/appointments/${apt.id}/cancel`}>
+                                <Button variant="danger" size="sm" leftIcon={<XCircle className="h-3.5 w-3.5" />}>
+                                  Hủy lịch
+                                </Button>
+                              </Link>
+                            ) : null}
+                          </div>
+                        </div>
+
                         {isPastCheckedIn ? (
-                          <p className="text-xs text-on-surface-variant">
+                          <p className="mt-1.5 text-xs text-on-surface-variant">
                             Lượt khám ngày trước đã qua giờ phục vụ; nếu bỏ dở giữa chừng, hệ thống đã đóng cuối ngày.
                           </p>
                         ) : null}
-                      </div>
-
-                      {/* Phải: trạng thái + mã lịch + khối Số thứ tự */}
-                      <div className="flex flex-row md:flex-col items-center md:items-end justify-between md:justify-start gap-2 shrink-0">
-                        <StatusPill status={apt.status} />
-                        <p className="font-mono text-xs font-semibold text-on-surface-variant">
-                          {apt.appointmentCode}
-                        </p>
-                        <div className="rounded-xl border border-surface-container-highest/70 bg-surface-container-low/65 px-3 py-1.5 text-center">
-                          <p className="text-[10px] font-semibold uppercase tracking-wide text-on-surface-variant">
-                            Số thứ tự
-                          </p>
-                          {hasQueueNumber ? (
-                            <p className="text-base font-bold text-primary tabular-nums">{apt.queueNumber}</p>
-                          ) : (
-                            <p className="text-xs font-semibold text-on-surface-variant">Cấp khi check-in</p>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Hàng nút dưới */}
-                    <div className="flex flex-wrap items-center justify-end gap-2 border-t border-surface-container-low pt-3">
-                      <Link to={`/appointments/${apt.id}/ticket`}>
-                        <Button variant="secondary" size="sm" leftIcon={<QrCode className="h-4 w-4" />}>
-                          Vé QR
-                        </Button>
-                      </Link>
-                      {apt.canReschedule ? (
-                        <Link to={`/appointments/${apt.id}/reschedule`}>
-                          <Button variant="outline" size="sm" leftIcon={<RefreshCw className="h-4 w-4" />}>
-                            Đổi lịch
-                          </Button>
-                        </Link>
-                      ) : null}
-                      {apt.canCancel ? (
-                        <Link to={`/appointments/${apt.id}/cancel`}>
-                          <Button variant="danger" size="sm" leftIcon={<XCircle className="h-4 w-4" />}>
-                            Hủy lịch
-                          </Button>
-                        </Link>
-                      ) : null}
-                    </div>
-                  </div>
+                      </section>
+                    );
+                  })}
                 </div>
-              </section>
+              </div>
             );
           })}
           <PaginationBar page={page} hasMore={Boolean(query.data?.hasMore)} onPageChange={setPage} />
