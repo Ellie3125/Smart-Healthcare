@@ -264,8 +264,8 @@ describe('Patient Web', () => {
     patientApiMock.override('GET', '/api/scheduling/patient/doctors', () => ({
       data: { serviceDate: '2026-11-27', page: 1, pageSize: 12, hasMore: false, items: [] },
     }));
-    renderWithProviders(<BookingDoctorsPage />, ['/booking'], '/booking');
-    expect(await screen.findByText(/Không có bác sĩ mở lịch trong ngày đã chọn/i)).toBeInTheDocument();
+    renderWithProviders(<BookingDoctorsPage />, ['/booking?step=3&specialtyId=all'], '/booking');
+    expect(await screen.findByText(/Không có bác sĩ mở lịch ngày này/i)).toBeInTheDocument();
     expect(screen.queryByText(/Bạn có thể thử chọn ngày khám kế tiếp hoặc bỏ bớt điều kiện lọc chuyên khoa\./i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Lọc nhanh theo lịch mở khám/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Chọn ngày khám, chuyên khoa và bác sĩ phù hợp\. Mỗi bác sĩ phục vụ 30 lượt khám mỗi ngày\./i)).not.toBeInTheDocument();

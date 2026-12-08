@@ -272,16 +272,18 @@ export const ConfirmDialog: React.FC<{
   </Dialog>
 );
 
-export const Stepper: React.FC<{ steps: { id: string; label: string }[]; currentStepIndex: number }> = ({
-  steps,
-  currentStepIndex,
-}) => (
+export const Stepper: React.FC<{
+  steps: readonly { id: string; label: string }[];
+  currentStepIndex: number;
+  onStepClick?: (idx: number) => void;
+}> = ({ steps, currentStepIndex, onStepClick }) => (
   <ol className="flex flex-wrap items-center gap-3" aria-label="Các bước thực hiện">
     {steps.map((step, idx) => {
       const done = idx < currentStepIndex;
       const active = idx === currentStepIndex;
-      return (
-        <li key={step.id} className="flex items-center gap-2">
+      const clickable = done && Boolean(onStepClick);
+      const badge = (
+        <>
           <span
             className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold ${
               done
@@ -296,6 +298,23 @@ export const Stepper: React.FC<{ steps: { id: string; label: string }[]; current
           <span className={`text-sm ${active || done ? 'font-semibold text-[#0f1f18]' : 'text-[#3e4941]'}`}>
             {step.label}
           </span>
+        </>
+      );
+      return (
+        <li key={step.id} className="flex items-center gap-2">
+          {clickable ? (
+            <button
+              type="button"
+              onClick={() => onStepClick?.(idx)}
+              className="inline-flex items-center gap-2 rounded-lg px-1 py-0.5 hover:bg-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 transition-colors cursor-pointer"
+            >
+              {badge}
+            </button>
+          ) : (
+            <span className="inline-flex items-center gap-2" aria-current={active ? 'step' : undefined}>
+              {badge}
+            </span>
+          )}
           {idx < steps.length - 1 ? <span className="h-px w-6 bg-[#bdcabf]" aria-hidden="true" /> : null}
         </li>
       );
