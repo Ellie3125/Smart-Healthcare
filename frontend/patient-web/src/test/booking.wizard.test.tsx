@@ -12,7 +12,7 @@ import { VnpayReturnPage } from '../pages/booking/VnpayReturnPage';
 import { MyAppointmentsPage } from '../pages/appointments/MyAppointmentsPage';
 import { bookingApi, PENDING_PAYMENT_KEY } from '../api/bookingApi';
 import { getVNDateISO } from '../shared/lib/datetime';
-import { addDaysISO } from '../pages/booking/bookingFlow';
+import { addDaysISO, formatCalendarBadge, getNext7VNDays } from '../pages/booking/bookingFlow';
 
 const LocationProbe: React.FC = () => {
   const loc = useLocation();
@@ -441,5 +441,23 @@ describe('UI-008 Booking Wizard & UX Pipeline (B0–B7)', () => {
     expect(await screen.findByText('SH-261112-008')).toBeInTheDocument();
     expect(screen.getAllByText('Số thứ tự').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Cấp khi check-in').length).toBeGreaterThan(0);
+  });
+
+  it('UI-009: computes weekdays independently of browser timezone for day chips and calendar badges', () => {
+    // 2026-12-07 là Thứ Hai (T2) -> 2026-12-09 là Thứ Tư (T4) -> 2026-12-13 là Chủ Nhật (CN)
+    const chips = getNext7VNDays('2026-12-07');
+    expect(chips).toEqual([
+      { iso: '2026-12-07', topLabel: 'Hôm nay', bottomLabel: '07/12' },
+      { iso: '2026-12-08', topLabel: 'Ngày mai', bottomLabel: '08/12' },
+      { iso: '2026-12-09', topLabel: 'T4', bottomLabel: '09/12' },
+      { iso: '2026-12-10', topLabel: 'T5', bottomLabel: '10/12' },
+      { iso: '2026-12-11', topLabel: 'T6', bottomLabel: '11/12' },
+      { iso: '2026-12-12', topLabel: 'T7', bottomLabel: '12/12' },
+      { iso: '2026-12-13', topLabel: 'CN', bottomLabel: '13/12' },
+    ]);
+
+    expect(formatCalendarBadge('2026-12-07')).toEqual({ weekday: 'T2', day: '07', monthYear: 'Thg 12, 2026' });
+    expect(formatCalendarBadge('2026-12-09')).toEqual({ weekday: 'T4', day: '09', monthYear: 'Thg 12, 2026' });
+    expect(formatCalendarBadge('2026-12-13')).toEqual({ weekday: 'CN', day: '13', monthYear: 'Thg 12, 2026' });
   });
 });
