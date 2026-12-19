@@ -13,7 +13,6 @@ export const LoginPage: React.FC = () => {
   const [password, setPassword] = useState('');
   const [identityError, setIdentityError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
-  const [remember, setRemember] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
@@ -430,21 +429,6 @@ export const LoginPage: React.FC = () => {
                         <span>{passwordError}</span>
                       </p>
                     )}
-                  </div>
-
-                  {/* Remember me checkbox */}
-                  <div className="flex items-center pt-1">
-                    <label className="flex items-center gap-2 cursor-pointer select-none">
-                      <input
-                        className="w-4 h-4 rounded border-outline-variant text-primary focus:ring-primary focus:ring-offset-0 cursor-pointer accent-[#006a41]"
-                        id="remember"
-                        name="remember"
-                        checked={remember}
-                        onChange={(e) => setRemember(e.target.checked)}
-                        type="checkbox"
-                      />
-                      <span className="font-body-md text-body-md text-on-surface">Ghi nhớ đăng nhập</span>
-                    </label>
                   </div>
 
                   {/* Primary CTA Button */}

@@ -2,6 +2,14 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { QueryClientContext } from '@tanstack/react-query';
 import { UserProfile, LoginResponse } from '../types/auth';
 import { apiClient } from '../api/client';
+import {
+  clearLegacyStaffAuth,
+  clearStaffSession,
+  getStaffToken,
+  getStaffUser,
+  setStaffSession,
+  setStaffUser,
+} from '../shared/lib/authStorage';
 
 interface AuthContextType {
   user: UserProfile | null;
@@ -16,21 +24,19 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const queryClient = useContext(QueryClientContext);
-  const [user, setUser] = useState<UserProfile | null>(() => {
-    const savedUser = localStorage.getItem('user');
-    return savedUser ? JSON.parse(savedUser) : null;
-  });
-  const [token, setToken] = useState<string | null>(() => localStorage.getItem('token'));
+  const [user, setUser] = useState<UserProfile | null>(() => getStaffUser());
+  const [token, setToken] = useState<string | null>(() => getStaffToken());
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
     const initializeAuth = async () => {
-      const storedToken = localStorage.getItem('token');
+      clearLegacyStaffAuth();
+      const storedToken = getStaffToken();
       if (storedToken) {
         try {
           const res = await apiClient.get<UserProfile>('/me');
           setUser(res.data);
-          localStorage.setItem('user', JSON.stringify(res.data));
+          setStaffUser(res.data);
         } catch {
           logout();
         }
@@ -51,15 +57,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       roomId: data.roomId,
     };
     setUser(profile);
-    localStorage.setItem('token', data.accessToken);
-    localStorage.setItem('user', JSON.stringify(profile));
+    setStaffSession(data.accessToken, profile);
   };
 
   const logout = () => {
     setToken(null);
     setUser(null);
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
+    clearStaffSession();
     queryClient?.clear();
   };
 
