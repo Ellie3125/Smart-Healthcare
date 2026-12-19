@@ -26,6 +26,7 @@ describe('Xác nhận email bệnh nhân', () => {
   beforeEach(() => {
     patientApiMock.reset();
     localStorage.clear();
+    sessionStorage.clear();
   });
 
   it.each([true, false])('register routes according to requiresEmailVerification=%s', async requiresEmailVerification => {
@@ -45,10 +46,12 @@ describe('Xác nhận email bệnh nhân', () => {
       expect(await screen.findByRole('heading', { name: 'Chờ xác nhận email' })).toBeInTheDocument();
       expect(screen.getByLabelText('Email đã đăng ký')).toHaveValue(email);
       expect(screen.getByRole('button', { name: /Gửi lại email xác nhận/ })).toBeDisabled();
+      expect(sessionStorage.getItem('patient_token')).toBeNull();
       expect(localStorage.getItem('patient_token')).toBeNull();
     } else {
       expect(await screen.findByText('Đã đăng nhập')).toBeInTheDocument();
-      expect(localStorage.getItem('patient_token')).toBe('jwt');
+      expect(sessionStorage.getItem('patient_token')).toBe('jwt');
+      expect(localStorage.getItem('patient_token')).toBeNull();
     }
   });
 

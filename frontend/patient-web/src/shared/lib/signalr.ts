@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { HttpTransportType, HubConnection, HubConnectionBuilder, LogLevel } from '@microsoft/signalr';
+import { getPatientToken } from './authStorage';
 
 export type PatientSignalRStatus = 'connecting' | 'connected' | 'reconnecting' | 'disconnected';
 
@@ -78,7 +79,7 @@ export function usePatientHubEvent(
   const reconnectRef = useRef(onReconnected);
   reconnectRef.current = onReconnected;
   useEffect(() => {
-    const conn = createPatientRealtimeConnection('/hubs/patient', () => localStorage.getItem('patient_token'), [eventName], {
+    const conn = createPatientRealtimeConnection('/hubs/patient', getPatientToken, [eventName], {
       onReconnected: () => reconnectRef.current?.(),
       onEvent: (_name, payload) => handlerRef.current(payload),
     });
