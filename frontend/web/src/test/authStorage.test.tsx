@@ -1,6 +1,7 @@
 import React from 'react';
-import { beforeEach, describe, expect, it } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { AuthProvider, useAuth } from '../contexts/AuthContext';
 import { apiClient } from '../api/client';
@@ -185,5 +186,227 @@ describe('Staff sessionStorage auth (UI-013)', () => {
     );
 
     expect(screen.queryByLabelText(/Ghi nhớ đăng nhập/i)).not.toBeInTheDocument();
+  });
+});
+
+describe('Staff cross-tab logout (UI-014)', () => {
+  beforeEach(() => {
+    staffApiMock.reset();
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+
+  it('writes only a logout timestamp to localStorage on logout without token or user info', async () => {
+    renderProbe();
+    await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('false'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Đăng nhập giả' }));
+    expect(Number(sessionStorage.getItem('shc_staff_login_at'))).toBeGreaterThan(0);
+    expect(localStorage.getItem('shc_staff_logout_at')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Đăng xuất' }));
+
+    const logoutAt = localStorage.getItem('shc_staff_logout_at');
+    expect(logoutAt).not.toBeNull();
+    expect(Number(logoutAt)).toBeGreaterThan(0);
+    expect(logoutAt).not.toContain('staff-session-jwt');
+    expect(logoutAt).not.toContain('letan01');
+    expect(logoutAt).not.toContain('u-staff-1');
+    expect(sessionStorage.getItem('shc_staff_login_at')).toBeNull();
+  });
+
+  it('clears session and React Query cache on logout storage event without re-broadcasting', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    queryClient.setQueryData(['staff', 'queue'], [{ id: 'ticket-1' }]);
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <AuthProvider>
+            <SessionProbe />
+          </AuthProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('false'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Đăng nhập giả' }));
+    expect(screen.getByTestId('auth')).toHaveTextContent('true');
+    expect(queryClient.getQueryCache().getAll().length).toBeGreaterThan(0);
+
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem');
+    const incomingLogoutAt = String(Date.now() + 1000);
+
+    try {
+      act(() => {
+        window.dispatchEvent(
+          new StorageEvent('storage', {
+            key: 'shc_staff_logout_at',
+            newValue: incomingLogoutAt,
+          }),
+        );
+      });
+
+      await waitFor(() => expect(screen.getByTestId('auth')).toHaveTextContent('false'));
+      expect(sessionStorage.getItem('token')).toBeNull();
+      expect(sessionStorage.getItem('user')).toBeNull();
+      expect(sessionStorage.getItem('shc_staff_login_at')).toBeNull();
+      expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
+      expect(setItemSpy).not.toHaveBeenCalledWith('shc_staff_logout_at', expect.anything());
+    } finally {
+      setItemSpy.mockRestore();
+    }
+  });
+
+  it('ignores storage events for unrelated keys', async () => {
+    renderProbe();
+    await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('false'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Đăng nhập giả' }));
+    expect(screen.getByTestId('auth')).toHaveTextContent('true');
+
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: 'shc_browser_device_id',
+          newValue: 'WEB-OTHER99',
+        }),
+      );
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: 'unrelated_key',
+          newValue: '12345',
+        }),
+      );
+    });
+
+    expect(screen.getByTestId('auth')).toHaveTextContent('true');
+    expect(screen.getByTestId('user')).toHaveTextContent('letan01');
+    expect(sessionStorage.getItem('token')).toBe('staff-session-jwt');
+  });
+
+  it('clears stale session on startup without calling /me when login time is older than logout time or missing', async () => {
+    let meCalls = 0;
+    staffApiMock.override('GET', '/me', () => {
+      meCalls += 1;
+      return {
+        data: { userId: 'u-staff-1', userName: 'letan01', role: 'Receptionist', doctorId: null, roomId: null },
+      };
+    });
+
+    sessionStorage.setItem('token', 'stale-staff-jwt');
+    sessionStorage.setItem('user', JSON.stringify({ userId: 'u-staff-1', userName: 'letan01', role: 'Receptionist' }));
+    sessionStorage.setItem('shc_staff_login_at', '1000');
+    localStorage.setItem('shc_staff_logout_at', '2000');
+
+    const first = renderProbe();
+    await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('false'));
+
+    expect(meCalls).toBe(0);
+    expect(screen.getByTestId('auth')).toHaveTextContent('false');
+    expect(sessionStorage.getItem('token')).toBeNull();
+    expect(sessionStorage.getItem('user')).toBeNull();
+    expect(sessionStorage.getItem('shc_staff_login_at')).toBeNull();
+    first.unmount();
+
+    // Missing login timestamp with an existing logout timestamp must also invalidate the session.
+    sessionStorage.setItem('token', 'legacy-no-login-at-jwt');
+    sessionStorage.setItem('user', JSON.stringify({ userId: 'u-staff-1', userName: 'letan01', role: 'Receptionist' }));
+
+    const second = renderProbe();
+    await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('false'));
+
+    expect(meCalls).toBe(0);
+    expect(screen.getByTestId('auth')).toHaveTextContent('false');
+    expect(sessionStorage.getItem('token')).toBeNull();
+    second.unmount();
+  });
+
+  it('keeps session after reload when user logs out and logs back in', async () => {
+    let meCalls = 0;
+    staffApiMock.override('GET', '/me', () => {
+      meCalls += 1;
+      return {
+        data: { userId: 'u-staff-1', userName: 'letan01', role: 'Receptionist', doctorId: null, roomId: null },
+      };
+    });
+
+    const first = renderProbe();
+    await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('false'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Đăng nhập giả' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Đăng xuất' }));
+    expect(localStorage.getItem('shc_staff_logout_at')).not.toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Đăng nhập giả' }));
+    expect(screen.getByTestId('auth')).toHaveTextContent('true');
+    first.unmount();
+
+    const reloaded = renderProbe();
+    await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('false'));
+
+    expect(meCalls).toBe(1);
+    expect(screen.getByTestId('auth')).toHaveTextContent('true');
+    expect(screen.getByTestId('user')).toHaveTextContent('letan01');
+    expect(sessionStorage.getItem('token')).toBe('staff-session-jwt');
+    reloaded.unmount();
+  });
+
+  it('does not broadcast logout signal on 401, /me failure, or SessionReplacedPage', async () => {
+    // 1) 401 response via apiClient
+    sessionStorage.setItem('token', 'expired-staff-jwt');
+    sessionStorage.setItem('user', JSON.stringify({ userId: 'u-staff-1', userName: 'letan01', role: 'Receptionist' }));
+    window.history.pushState({}, '', '/login');
+
+    await expect(
+      apiClient.request({
+        url: '/me',
+        method: 'GET',
+        adapter: async (config) => {
+          throw Object.assign(new Error('Unauthorized'), {
+            isAxiosError: true,
+            config,
+            response: {
+              status: 401,
+              statusText: 'Unauthorized',
+              headers: {},
+              config,
+              data: { title: 'Chưa xác thực', status: 401 },
+            },
+          });
+        },
+      }),
+    ).rejects.toThrow('Unauthorized');
+
+    expect(localStorage.getItem('shc_staff_logout_at')).toBeNull();
+
+    // 2) /me failure on startup
+    sessionStorage.setItem('token', 'broken-me-jwt');
+    sessionStorage.setItem('user', JSON.stringify({ userId: 'u-staff-1', userName: 'letan01', role: 'Receptionist' }));
+    sessionStorage.setItem('shc_staff_login_at', String(Date.now()));
+    staffApiMock.override('GET', '/me', () => {
+      throw new Error('Network error');
+    });
+
+    const probe = renderProbe();
+    await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('false'));
+    expect(screen.getByTestId('auth')).toHaveTextContent('false');
+    expect(sessionStorage.getItem('token')).toBeNull();
+    expect(localStorage.getItem('shc_staff_logout_at')).toBeNull();
+    probe.unmount();
+
+    // 3) SessionReplacedPage
+    sessionStorage.setItem('token', 'replaced-room-jwt');
+    sessionStorage.setItem('user', JSON.stringify({ userId: 'u-room-1', userName: 'phong_xq1', role: 'RoomAccount' }));
+    const replaced = render(
+      <MemoryRouter>
+        <SessionReplacedPage />
+      </MemoryRouter>,
+    );
+    expect(sessionStorage.getItem('token')).toBeNull();
+    expect(localStorage.getItem('shc_staff_logout_at')).toBeNull();
+    replaced.unmount();
   });
 });
