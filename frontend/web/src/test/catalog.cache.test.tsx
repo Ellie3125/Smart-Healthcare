@@ -58,6 +58,7 @@ describe('Staff Web catalog query cache', () => {
   beforeEach(() => {
     staffApiMock.reset();
     localStorage.clear();
+    sessionStorage.clear();
   });
 
   it('caches medical services, rooms, stations, price lists, doctor CLS services, and drug lookups within staleTime', async () => {
@@ -419,8 +420,8 @@ describe('Staff Web catalog query cache', () => {
       };
     });
 
-    localStorage.setItem('token', 'fake-admin-token');
-    localStorage.setItem(
+    sessionStorage.setItem('token', 'fake-admin-token');
+    sessionStorage.setItem(
       'user',
       JSON.stringify({ userId: 'u-admin-1', userName: 'admin', role: 'Admin' }),
     );
@@ -443,6 +444,7 @@ describe('Staff Web catalog query cache', () => {
     await waitFor(() => {
       expect(client.getQueryCache().getAll()).toHaveLength(0);
     });
+    expect(sessionStorage.getItem('token')).toBeNull();
     expect(localStorage.getItem('token')).toBeNull();
     view.unmount();
 
