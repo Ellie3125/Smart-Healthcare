@@ -72,6 +72,7 @@ class SpecialtyTable(_Strict):
     specialties: list[Specialty] = Field(min_length=1)
     specialty_hints: list[SpecialtyHint]
     max_suggestions: int = Field(ge=1, le=3)
+    symptom_words: list[str] = []
     disclaimer: str = Field(min_length=1)
 
     @model_validator(mode="after")
@@ -115,6 +116,7 @@ class Tables:
         self.routing = routing
         self.specialties = specialties
         self.red_flags = [Phrase.of(p) for p in specialties.red_flags]
+        self.symptom_words = [Phrase.of(p) for p in specialties.symptom_words]
         self.medical_advice = [Phrase.of(p) for p in routing.medical_advice]
         self.help = [Phrase.of(p) for p in routing.help]
         self.confirm = [Phrase.of(p) for p in routing.confirm]

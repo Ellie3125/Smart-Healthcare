@@ -16,7 +16,7 @@ from app.conversations import ConversationStore, utcnow
 from app.intents import TOOL_INTENTS, ToolIntentHandler
 from app.model_health import ModelHealth
 from app.replies import shortcut_reply
-from app.router import route
+from app.router import Routed, route
 from app.schemas import ChatContext, ChatState, TurnRequest, TurnResponse, TurnScratch
 from app.slots import today_vietnam
 
@@ -75,6 +75,9 @@ class TurnService:
                     raise ChatbotUnavailable
                 assert request.text is not None
                 response, conversation.state = await self._agent.run(context, conversation.state, request.text)
+                if response.intent is None and "khám ngày nào" in response.reply.lower():
+                    # Model tự hỏi ngày: thay bằng câu mẫu để ví dụ đúng ngày hôm nay và lượt sau trả lời ngày đi đường tắt.
+                    response, conversation.state = await self._tools.handle(Routed("SHORTCUT", "SEARCH_SLOTS"), context, {}, today)
         self._log(routed.route, response.intent, started, "ok")
         return response
 

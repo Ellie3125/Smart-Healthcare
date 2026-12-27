@@ -2,6 +2,8 @@ import type { UserProfile } from '../../types/auth';
 
 const TOKEN_KEY = 'patient_token';
 const USER_KEY = 'patient_user';
+/** Cuộc trò chuyện đang mở với trợ lý (pages/assistant/chatStorage.ts): xóa cùng phiên vì có mô tả triệu chứng. */
+export const CHAT_KEY = 'patient_chat';
 
 export function getPatientToken(): string | null {
   return sessionStorage.getItem(TOKEN_KEY);
@@ -30,6 +32,7 @@ export function setPatientUser(user: UserProfile): void {
 export function clearPatientSession(): void {
   sessionStorage.removeItem(TOKEN_KEY);
   sessionStorage.removeItem(USER_KEY);
+  sessionStorage.removeItem(CHAT_KEY);
 }
 
 export function clearLegacyPatientAuth(): void {
