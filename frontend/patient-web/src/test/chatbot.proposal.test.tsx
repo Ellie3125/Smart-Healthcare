@@ -7,6 +7,7 @@ import { patientApiMock } from './patientTestFixtures';
 import { ToastProvider } from '../shared/ui';
 import { ChatbotPage } from '../pages/assistant/ChatbotPage';
 import { ProposalCard } from '../pages/assistant/ProposalCard';
+import { clearPatientSession } from '../shared/lib/authStorage';
 import type { ChatProposal } from '../types/assistant';
 
 const CANCEL: ChatProposal = {
@@ -21,6 +22,7 @@ const BOOK: ChatProposal = {
 const ATTEMPTS = '/api/scheduling/patient/booking-attempts';
 const HOLD = `${ATTEMPTS}/:id/hold`;
 const CANCEL_URL = '/api/scheduling/patient/appointments/:id/cancel';
+const CONVERSATIONS = '/api/notifications/patient/chat/conversations';
 const PREVIEW_URL = '/api/scheduling/patient/appointments/:id/cancellation-preview';
 const RESCHEDULE_URL = '/api/scheduling/patient/appointments/:id/reschedule';
 
@@ -218,5 +220,56 @@ describe('Thẻ xác nhận của chatbot', () => {
     const list = within(screen.getByRole('list'));
     expect(list.getByRole('link', { name: 'Đổi lịch' })).toHaveAttribute('href', '/appointments/apt-2/reschedule');
     expect(list.getByRole('button', { name: 'Hủy lịch' })).toBeInTheDocument();
+  });
+
+  it('Khung chat: đi thanh toán rồi quay lại vẫn còn cuộc trò chuyện, thẻ đã dùng không bấm lại được', async () => {
+    const attempts = record('POST', ATTEMPTS, () => ({ status: 201, data: { bookingAttemptId: 'att-1' } }));
+    record('POST', HOLD, () => ({ data: { operationId: 'op-1' } }));
+    const opened = record('POST', CONVERSATIONS, () => ({ status: 201, data: { conversationId: 'conv-1', patientId: 'prof-self', available: true } }));
+    const turns = record('POST', `${CONVERSATIONS}/:id/messages`, () => ({
+      data: { reply: 'Các bác sĩ còn suất', suggestions: [], proposal: null, options: [{ kind: 'Doctor', label: 'BS A', doctorId: 'doc-1', proposal: BOOK }] },
+    }));
+
+    const first = renderApp(<ChatbotPage />);
+    const suggestion = await screen.findByRole('button', { name: /Tìm lịch khám/i });
+    await waitFor(() => expect(suggestion).toBeEnabled());
+    fireEvent.click(suggestion);
+    fireEvent.click(await screen.findByRole('button', { name: 'Đặt lịch' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Giữ chỗ và thanh toán' }));
+    await screen.findByText(/^\/booking\/attempt\/att-1/);
+    await waitFor(() => expect(sessionStorage.getItem('patient_chat')).toContain('Đã giữ chỗ từ thẻ này'));
+    first.unmount(); // sang trang VNPAY: cả ứng dụng bị tải lại
+
+    renderApp(<ChatbotPage />);
+    expect(await screen.findByText('Các bác sĩ còn suất')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Đã giữ chỗ từ thẻ này');
+    expect(screen.queryByRole('button', { name: 'Giữ chỗ và thanh toán' })).not.toBeInTheDocument();
+
+    // Nhắn tiếp vào đúng cuộc trò chuyện cũ.
+    const again = screen.getByRole('button', { name: /Tìm lịch khám/i });
+    await waitFor(() => expect(again).toBeEnabled());
+    fireEvent.click(again);
+    await waitFor(() => expect(turns).toHaveLength(2));
+    expect(turns[1].url).toContain('/conv-1/');
+    expect(opened).toHaveLength(1);
+    expect(attempts).toHaveLength(1);
+  });
+
+  it('Khung chat: đăng xuất hoặc bấm "Cuộc mới" thì không còn nội dung cũ', async () => {
+    let n = 0;
+    record('POST', CONVERSATIONS, () => ({ status: 201, data: { conversationId: `conv-${++n}`, patientId: 'prof-self', available: true } }));
+    renderApp(<ChatbotPage />);
+    const suggestion = await screen.findByRole('button', { name: /Xem lịch của tôi/i });
+    await waitFor(() => expect(suggestion).toBeEnabled());
+    fireEvent.click(suggestion);
+    await screen.findByText(/Bạn có 1 lịch hẹn sắp tới/i);
+    expect(sessionStorage.getItem('patient_chat')).toContain('Bạn có 1 lịch hẹn sắp tới');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cuộc mới' }));
+    await waitFor(() => expect(screen.queryByText(/Bạn có 1 lịch hẹn sắp tới/i)).not.toBeInTheDocument());
+    await waitFor(() => expect(sessionStorage.getItem('patient_chat')).not.toContain('Bạn có 1 lịch hẹn sắp tới'));
+
+    clearPatientSession();
+    expect(sessionStorage.getItem('patient_chat')).toBeNull();
   });
 });

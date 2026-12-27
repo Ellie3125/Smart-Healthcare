@@ -190,6 +190,13 @@ scenarios:
       - say: người cứ thấy không ổn
         expect: {route: SHORTCUT, intent: SUGGEST_SPECIALTY, options: 7, options_kind: Specialty}
 
+  - id: symptom-outside-the-table-shows-the-specialty-list
+    turns:
+      - say: tôi bị đau mắt
+        expect: {route: SHORTCUT, intent: SUGGEST_SPECIALTY, options: 7, options_kind: Specialty, reply_contains: [chưa xác định được]}
+      - say: ngày kia
+        expect: {route: SHORTCUT, intent: SEARCH_SLOTS, options: 2, options_kind: Doctor, reply_not_contains: [không phải chẩn đoán], first_option_date: "2026-11-19"}
+
   # ---------- Chào hỏi, ngoài phạm vi ----------
   - id: help
     turns:

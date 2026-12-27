@@ -112,13 +112,14 @@ def test_unparseable_date_asks_again_and_the_answer_continues_without_model(tmp_
 
 def test_long_answer_without_tool_is_replaced_by_refusal(tmp_path):
     poem = "Mùa thu đến nhẹ nhàng,\nTrời xanh rộng mở,\nNhững lá rơi trên đường,\nHoa cúc nở rộ."
-    model = ScriptedModel(script=[AIMessage(content=poem), AIMessage(content="Bạn muốn khám ngày nào?")], seen=[])
+    model = ScriptedModel(script=[AIMessage(content=poem), AIMessage(content="Bạn muốn khám ngày nào? Vui lòng nhập ngày, ví dụ: ngày mai, thứ sáu, 20/11.")], seen=[])
     conversation = str(uuid.uuid4())
     with app_with(tmp_path, model) as c:
         refused = say(c, conversation, "viết giúp mình một bài thơ về mùa thu").json()
         short = say(c, conversation, "bác sĩ nào còn lịch").json()
     assert refused["reply"].startswith("Mình chỉ hỗ trợ việc lịch khám") and "Mùa thu" not in refused["reply"]
-    assert short["reply"] == "Bạn muốn khám ngày nào?"  # câu hỏi lại ngắn giữ nguyên
+    # Model tự hỏi ngày: thay bằng câu mẫu có ví dụ theo ngày hôm nay, không để model chép ngày cũ trong chỉ dẫn.
+    assert short["reply"].startswith("Bạn muốn khám ngày nào? Ví dụ: ngày mai (18/11)")
 
 
 def test_empty_model_answer_gets_not_understood_with_suggestions(tmp_path):

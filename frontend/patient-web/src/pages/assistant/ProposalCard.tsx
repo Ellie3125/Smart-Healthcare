@@ -35,11 +35,12 @@ const errorMessage = (err: unknown) => {
  * gọi API có sẵn bằng phiên của họ và chỉ báo xong theo phản hồi API (BOT-05).
  * `patientId` là hồ sơ của lúc gửi tin nhắn, không phải hồ sơ đang chọn.
  */
-export const ProposalCard: React.FC<{ proposal: ChatProposal; patientId: string; patientName: string }> = ({
-  proposal,
-  patientId,
-  patientName,
-}) => {
+export const ProposalCard: React.FC<{
+  proposal: ChatProposal;
+  patientId: string;
+  patientName: string;
+  onDone?: (result: string) => void;
+}> = ({ proposal, patientId, patientName, onDone }) => {
   const { action, doctorId, serviceDate } = proposal;
   const appointmentId = proposal.appointmentId ?? '';
   const navigate = useNavigate();
@@ -51,7 +52,7 @@ export const ProposalCard: React.FC<{ proposal: ChatProposal; patientId: string;
   const previewQuery = useQuery({
     queryKey: previewKey,
     queryFn: () => bookingApi.previewCancelRefund(appointmentId),
-    enabled: action === 'Cancel',
+    enabled: action === 'Cancel' && !proposal.result,
   });
   const shownRefund = previewQuery.data?.refundAmount;
 
@@ -72,7 +73,7 @@ export const ProposalCard: React.FC<{ proposal: ChatProposal; patientId: string;
           amount: proposal.fee,
         };
         navigate(`/booking/attempt/${bookingAttemptId}`, { state: summary });
-        return { done: true, message: 'Đã giữ chỗ 5 phút. Lịch chỉ được xác nhận sau khi bạn thanh toán.' };
+        return { done: true, message: 'Đã giữ chỗ từ thẻ này. Lịch chỉ được xác nhận sau khi bạn thanh toán.' };
       }
 
       if (action === 'Reschedule') {
@@ -107,12 +108,15 @@ export const ProposalCard: React.FC<{ proposal: ChatProposal; patientId: string;
     onSettled: () => {
       running.current = false;
     },
-    onSuccess: ({ done }) => {
-      if (done) void queryClient.invalidateQueries({ queryKey: ['patient', 'appointments'] });
+    onSuccess: ({ done, message }) => {
+      if (!done) return;
+      onDone?.(message);
+      void queryClient.invalidateQueries({ queryKey: ['patient', 'appointments'] });
     },
   });
 
-  const done = mutation.data?.done === true;
+  const done = mutation.data?.done === true || Boolean(proposal.result);
+  const message = mutation.data?.message ?? proposal.result;
   const previewFailed = action === 'Cancel' && previewQuery.isError;
 
   return (
@@ -130,11 +134,11 @@ export const ProposalCard: React.FC<{ proposal: ChatProposal; patientId: string;
           {previewQuery.data.policyExplanation}
         </p>
       ) : null}
-      {action === 'Book' ? <p className="mt-1">Chỗ được giữ 5 phút để bạn thanh toán qua VNPAY.</p> : null}
+      {action === 'Book' && !done ? <p className="mt-1">Chỗ được giữ 5 phút để bạn thanh toán qua VNPAY.</p> : null}
 
-      {mutation.data ? (
+      {message ? (
         <p role="status" className="mt-2 font-medium">
-          {mutation.data.message}
+          {message}
         </p>
       ) : null}
       {mutation.isError || previewFailed ? (
@@ -144,11 +148,9 @@ export const ProposalCard: React.FC<{ proposal: ChatProposal; patientId: string;
       ) : null}
 
       {done ? (
-        action === 'Book' ? null : (
-          <Link to="/appointments" className="mt-2 inline-block font-semibold text-primary underline">
-            Lịch của tôi
-          </Link>
-        )
+        <Link to="/appointments" className="mt-2 inline-block font-semibold text-primary underline">
+          Lịch của tôi
+        </Link>
       ) : (
         <Button
           size="sm"

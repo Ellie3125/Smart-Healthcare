@@ -70,7 +70,7 @@ templates:
     và gợi ý chuyên khoa. Bạn có thể bấm một gợi ý bên dưới.
   backend_unavailable: >-
     Mình chưa lấy được dữ liệu lúc này. Bạn thử lại sau ít phút hoặc thao tác trực tiếp trên web bệnh nhân.
-  ask_date: "Bạn muốn khám ngày nào{specialty}? Ví dụ: ngày mai, thứ sáu này, 20/11."
+  ask_date: "Bạn muốn khám ngày nào{specialty}? Ví dụ: {examples}."
   past_date: "Ngày {date} đã qua. Bạn chọn một ngày từ hôm nay trở đi giúp mình."
   slots_found: "Các bác sĩ còn suất ngày {date}{specialty} (số suất chỉ để tham khảo, có thể thay đổi khi bạn đặt):"
   slots_none: "Ngày {date}{specialty} hiện không còn bác sĩ nhận đặt. Bạn thử ngày khác nhé."
@@ -81,7 +81,7 @@ templates:
   payments_header: "Tình hình phí khám của bạn:"
   change_pick: "Bạn muốn {action} nào? Bấm nút ở lịch đó, hoặc gõ “chọn” kèm số thứ tự."
   change_not_found: "Mình không thấy lịch hẹn khớp với yêu cầu. Các lịch còn {action} được:"
-  reschedule_ask_date: "Bạn muốn đổi lịch {number} (ngày {date}) sang ngày nào? Ví dụ: ngày mai, thứ sáu này, 20/11."
+  reschedule_ask_date: "Bạn muốn đổi lịch {number} (ngày {date}) sang ngày nào? Ví dụ: {examples}."
   reschedule_options: "Các bác sĩ cùng mức phí còn suất ngày {date} để đổi lịch {number}. Bạn chọn một bác sĩ, hoặc gõ ngày khác:"
   reschedule_no_doctor: "Ngày {date} không còn bác sĩ cùng mức phí để đổi lịch {number}. Bạn gõ ngày khác giúp mình."
   pick_out_of_range: "Danh sách vừa rồi có số từ 1 đến {count}. Bạn chọn lại giúp mình."

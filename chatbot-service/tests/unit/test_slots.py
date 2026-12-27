@@ -3,7 +3,7 @@ from datetime import UTC, date, datetime
 import pytest
 
 from app.router import route
-from app.slots import match_specialty_name, parse_date, today_vietnam
+from app.slots import date_examples, match_specialty_name, parse_date, today_vietnam
 
 TODAY = date(2026, 11, 17)  # thứ ba
 
@@ -85,3 +85,19 @@ def test_search_button_after_suggestion_carries_the_specialties(tables):
 def test_red_flag_still_wins_during_search(tables):
     state = {"intent": "SEARCH_SLOTS", "stage": "COLLECTING", "slots": {}}
     assert r(tables, "mai, nhưng giờ tôi khó thở quá", state).intent == "EMERGENCY"
+
+
+@pytest.mark.parametrize(
+    ("today", "expected"),
+    [
+        (date(2026, 12, 27), "ngày mai (28/12), thứ tư (30/12), 01/01"),  # chủ nhật, qua năm mới
+        (date(2026, 11, 17), "ngày mai (18/11), thứ sáu (20/11), 22/11"),
+    ],
+)
+def test_date_examples_follow_today_and_are_understood(today, expected):
+    assert date_examples(today) == expected
+    assert [(parse_date(e, today) - today).days for e in expected.split(", ")] == [1, 3, 5]
+
+
+def test_date_examples_skip_the_day_of_the_appointment_being_moved():
+    assert date_examples(date(2026, 12, 27), skip=date(2026, 12, 28)) == "ngày kia (29/12), thứ năm (31/12), 02/01"
