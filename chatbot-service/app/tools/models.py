@@ -32,6 +32,7 @@ class SlotOption(_Out):
 class AppointmentOut(_Out):
     appointment_id: UUID
     appointment_number: str
+    doctor_id: UUID
     doctor_name: str | None
     service_date: date
     status: str

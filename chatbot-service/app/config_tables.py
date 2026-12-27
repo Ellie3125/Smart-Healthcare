@@ -21,7 +21,6 @@ REQUIRED_TEMPLATES = (
     "specialty_ask",
     "specialty_match",
     "specialty_fallback",
-    "tool_pending",
     "not_understood",
     "out_of_scope_free",
     "backend_unavailable",
@@ -34,8 +33,16 @@ REQUIRED_TEMPLATES = (
     "ticket_hint",
     "payments_none",
     "payments_header",
-    "change_manual",
     "change_none",
+    "change_pick",
+    "change_not_found",
+    "reschedule_ask_date",
+    "reschedule_options",
+    "reschedule_no_doctor",
+    "pick_out_of_range",
+    "proposal_ready",
+    "proposal_press_button",
+    "proposal_dropped",
 )
 
 
@@ -83,6 +90,8 @@ class RoutingTable(_Strict):
     version: str
     medical_advice: list[str] = Field(min_length=1)
     help: list[str] = []
+    confirm: list[str] = Field(min_length=1)
+    decline: list[str] = Field(min_length=1)
     intents: dict[ToolIntent | Literal["SUGGEST_SPECIALTY"], list[str]]
     templates: dict[str, str]
     status_labels: dict[str, str] = {}
@@ -107,6 +116,8 @@ class Tables:
         self.red_flags = [Phrase.of(p) for p in specialties.red_flags]
         self.medical_advice = [Phrase.of(p) for p in routing.medical_advice]
         self.help = [Phrase.of(p) for p in routing.help]
+        self.confirm = [Phrase.of(p) for p in routing.confirm]
+        self.decline = [Phrase.of(p) for p in routing.decline]
         # Giữ thứ tự khai báo: intent đứng trước được ưu tiên.
         self.intents = [(intent, [Phrase.of(p) for p in phrases]) for intent, phrases in routing.intents.items()]
         self.specialty_by_code = {s.code: s for s in specialties.specialties}

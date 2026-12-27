@@ -7,7 +7,6 @@ import uuid
 from typing import Any
 
 import httpx
-import pytest
 from fastapi.testclient import TestClient
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
@@ -171,13 +170,51 @@ def test_expired_token_inside_tool_is_session_expired_and_history_stays_valid(tm
     assert sanitize(model.seen[1]) == model.seen[1]  # không còn lời gọi công cụ dở dang
 
 
-def test_guide_change_tool_never_calls_change_api(tmp_path):
-    model = ScriptedModel(script=[call("guide_change", action="cancel"), AIMessage(content="Bạn hủy trong mục Lịch của tôi nhé.")], seen=[])
+def test_change_tool_returns_card_and_never_writes(tmp_path):
+    model = ScriptedModel(script=[call("change_appointment", action="cancel", appointment_date_text="thứ sáu")], seen=[])
     fake = ModelUp()
     with app_with(tmp_path, model, fake) as c:
-        body = say(c, str(uuid.uuid4()), "mình muốn bỏ cái hẹn hôm thứ sáu").json()
-    assert body["intent"] == "CANCEL" and [o["kind"] for o in body["options"]] == ["Appointment"]
-    assert all(r.method == "GET" for r in fake.requests)
+        body = say(c, str(uuid.uuid4()), "mình bận mất rồi, không tới hôm thứ sáu được").json()
+    assert body["intent"] == "CANCEL"
+    assert (body["proposal"]["action"], body["proposal"]["appointmentNumber"]) == ("Cancel", "LH261120-AAAA0001")
+    assert fake.writes == []
+
+
+def test_reschedule_tool_uses_both_dates(tmp_path):
+    model = ScriptedModel(script=[call("change_appointment", action="reschedule", appointment_date_text="20/11", new_date_text="25/11")], seen=[])
+    with app_with(tmp_path, model) as c:
+        body = say(c, str(uuid.uuid4()), "mình bận đột xuất, muốn khám vào bữa khác").json()
+    assert body["intent"] == "RESCHEDULE" and body["proposal"] is None
+    assert [o["proposal"]["action"] for o in body["options"]] == ["Reschedule"]
+
+
+def test_choose_option_uses_last_list_and_model_never_sees_ids(tmp_path):
+    conversation = str(uuid.uuid4())
+    model = ScriptedModel(script=[
+        call("search_doctors", date_text="thứ sáu này"),
+        AIMessage(content="Bác sĩ thứ hai phí 300.000 VND."),
+        call("choose_option", number=2),
+        AIMessage(content="Bạn bấm nút trên thẻ nhé."),
+    ], seen=[])
+    fake = ModelUp()
+    with app_with(tmp_path, model, fake) as c:
+        listed = say(c, conversation, FREE_TEXT).json()
+        say(c, conversation, "bác sĩ thứ hai phí bao nhiêu")  # câu hỏi thêm không làm mất danh sách
+        body = say(c, conversation, "vậy lấy giúp mình bác sĩ kế cuối nhé").json()
+        say(c, conversation, "thẻ này là gì vậy bạn")
+    assert body["proposal"] == listed["options"][1]["proposal"] and body["proposal"]["doctorName"] == "BS Lê Văn Tim"
+    assert "đã đặt" not in body["reply"].lower()
+    sent = "\n".join(str(m.content) + str(getattr(m, "tool_calls", "")) for messages in model.seen for m in messages)
+    sent = re.sub(r"'id': '[^']*'", "", sent)
+    assert not UUID_RE.search(sent) and TOKEN not in sent
+    assert fake.writes == []
+
+
+def test_choose_option_without_a_list_asks_for_a_date(tmp_path):
+    model = ScriptedModel(script=[call("choose_option", number=1)], seen=[])
+    with app_with(tmp_path, model) as c:
+        body = say(c, str(uuid.uuid4()), "lấy giúp mình người đầu tiên nhé").json()
+    assert body["proposal"] is None and "ngày nào" in body["reply"]
 
 
 def test_window_keeps_recent_messages_starting_with_a_human_turn():
