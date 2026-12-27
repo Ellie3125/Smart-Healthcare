@@ -1,0 +1,301 @@
+# Quy định và hướng dẫn chung để chatbot trả lời (công cụ get_hospital_info). Chatbot tìm mục khớp nhất rồi trả NGUYÊN VĂN `answer`,
+# model không viết lại. Chỉ ghi điều đã có trong Phạm vi nghiệp vụ (cột source); không ghi tư vấn bệnh, thuốc, xét nghiệm.
+#
+# TRẠNG THÁI: NHÁP. Trưởng nhóm duyệt nội dung thì điền reviewed_by và đổi status: approved.
+#
+# questions: các cách hỏi, dùng để tìm; thêm cách hỏi mới khi chatbot tìm nhầm. Không chép câu của bệnh nhân thật.
+# shortcuts: cụm từ trả lời ngay, không qua model. Chỉ cần cho câu có chữ trùng lệnh khác ("hủy lịch có được hoàn tiền không").
+version: "2026-12-27"
+status: draft
+reviewed_by: null
+
+# Từ không giúp phân biệt câu hỏi, bỏ qua khi tìm.
+fillers: [ạ, à, ơi, ời, dạ, vậy, nhé, nhỉ, với, ừ, thì, là, mà, mình, tôi, em, cho, hỏi, bạn, bot, giúp, xin, cảm, ơn, được, không, ko, có, cần, phải,
+  muốn, thế, nào, gì, sao, làm, bị, rồi, lỡ, chứ, đâu, này, đó, hôm, nay, một, những, các, của, ở, và, hay, hoặc, thấy, bên, cái, đi, nếu, khi, lúc]
+# Nhóm từ cùng nghĩa: chatbot hiểu mọi từ trong nhóm như từ đầu tiên.
+synonyms:
+  - [đến, tới]
+  - [muộn, trễ]
+  - [mang, đem, cầm]
+  - [căn cước, cccd, căn cước công dân, chứng minh thư, cmnd]
+  - [bảo hiểm y tế, bhyt, thẻ bảo hiểm]
+  - [thanh toán, trả tiền, đóng tiền]
+  - [tiền mặt, tiền tươi]
+  - [thẻ, visa, atm]
+  - [bao nhiêu, nhiêu, mấy tiền]
+  - [giá, chi phí, tốn]
+  - [cận lâm sàng, xét nghiệm, siêu âm, x quang, nội soi]
+  - [người lớn tuổi, người già, cao tuổi]
+  - [người thân, người nhà, gia đình, bố, mẹ, ba, má, con, vợ, chồng, ông, bà]
+  - [bệnh viện, phòng khám, viện]
+  - [hủy, huỷ]
+
+entries:
+  - id: documents
+    title: Giấy tờ cần mang khi đi khám
+    source: Phạm vi §1.2, §2.2, §7
+    questions:
+      - đi khám cần mang giấy tờ gì
+      - cần đem theo những gì khi tới bệnh viện
+      - có cần căn cước công dân cccd không
+      - trẻ em chưa có căn cước thì mang gì
+      - có phải tải ảnh giấy tờ lên web không
+    answer: >-
+      Khi đi khám, bạn mang thẻ căn cước (CCCD) bản gốc để tiếp tân đối chiếu lúc check-in. Trẻ chưa có CCCD thì để trống số này trong hồ sơ.
+      Bạn không cần tải ảnh giấy tờ lên web.
+  - id: opening_hours
+    title: Giờ khám
+    source: Phạm vi §1.1, §4.1
+    questions:
+      - mấy giờ bắt đầu khám
+      - bệnh viện mở cửa lúc mấy giờ
+      - giờ làm việc của bác sĩ
+      - bác sĩ khám từ mấy giờ đến mấy giờ
+      - buổi chiều có khám không
+    answer: >-
+      Mỗi bác sĩ bắt đầu khám từ 06:30 trong ngày có lịch và khám tới khi hết bệnh nhân đã đăng ký, không có giờ đóng cố định.
+      Đăng ký khám cho ngày đó đóng lúc 09:30, hoặc sớm hơn nếu hết suất. Bác sĩ nào làm ngày nào thì bạn xem ở phần tìm lịch khám.
+  - id: booking_cutoff
+    title: Hạn đăng ký khám trong ngày
+    source: Phạm vi §4.1, §4.2
+    questions:
+      - đặt lịch trong ngày trước mấy giờ
+      - giờ này còn đăng ký khám trong ngày được không
+      - mỗi bác sĩ nhận bao nhiêu người một ngày
+      - hết hạn đăng ký lúc nào
+      - một ngày bác sĩ khám tối đa bao nhiêu bệnh nhân
+    shortcuts: [đặt lịch trước mấy giờ, đặt lịch trong ngày trước mấy giờ]
+    answer: >-
+      Mỗi bác sĩ nhận tối đa 30 lượt đăng ký mỗi ngày. Đăng ký cho ngày khám nào đóng lúc 09:30 của chính ngày đó, hoặc sớm hơn nếu hết suất.
+      Đặt cho các ngày sau thì không bị giới hạn bởi mốc này.
+  - id: how_to_book
+    title: Cách đặt lịch khám
+    source: Phạm vi §4.2, §5.1
+    questions:
+      - cách đặt lịch khám trên web
+      - các bước đặt lịch như thế nào
+      - đặt khám qua web gồm những bước nào
+      - chưa thanh toán thì lịch đã được xác nhận chưa
+      - giữ chỗ được bao lâu
+      - đặt xong có cần thanh toán ngay không
+      - khi nào thì lịch được xác nhận
+    shortcuts: [cách đặt lịch, đặt lịch như thế nào, đặt lịch thế nào, các bước đặt lịch, hướng dẫn đặt lịch]
+    answer: >-
+      Bạn chọn bác sĩ và ngày khám, xem phí khám, rồi giữ chỗ và thanh toán qua VNPAY. Chỗ được giữ 5 phút để bạn thanh toán; quá hạn thì phải chọn lại.
+      Lịch chỉ được xác nhận và có mã lịch hẹn sau khi thanh toán thành công. Bạn có thể đặt trên trang Đặt lịch hoặc ngay trong khung chat này.
+  - id: counter_registration
+    title: Đăng ký trực tiếp tại quầy
+    source: Phạm vi §2.1, §5.1
+    questions:
+      - không dùng điện thoại thì đăng ký khám ở đâu
+      - tới thẳng bệnh viện đăng ký được không
+      - người già không biết dùng web thì khám thế nào
+      - không đặt trước có khám được không
+    answer: >-
+      Bạn có thể đăng ký trực tiếp tại quầy tiếp tân, trả tiền mặt và được check-in, nhận số thứ tự ngay. Đăng ký tại quầy dùng chung số suất với đặt trên web
+      và cũng đóng lúc 09:30 hoặc khi hết suất.
+  - id: relatives
+    title: Đặt lịch và xem hồ sơ cho người thân
+    source: Phạm vi §7 (Tài khoản và hồ sơ)
+    questions:
+      - một tài khoản quản lý được mấy hồ sơ
+      - thêm hồ sơ cho bố mẹ con cái như thế nào
+      - làm sao để xem kết quả của người thân
+      - xác nhận quan hệ với người thân ở đâu
+      - đặt hộ người nhà có được không
+    answer: >-
+      Một tài khoản quản lý được nhiều hồ sơ: của bạn, con, bố mẹ và người thân khác. Hồ sơ mới thêm đặt lịch, thanh toán và xem vé được ngay.
+      Muốn xem kết quả và lịch sử khám của người thân, bạn mang giấy tờ gốc chứng minh quan hệ tới quầy tiếp tân để xác nhận trước.
+  - id: check_in
+    title: Check-in và đến trễ
+    source: Phạm vi §4.2, §6.2
+    questions:
+      - check-in ở đâu
+      - đến muộn thì có được khám không
+      - trễ giờ hẹn thì sao
+      - phải có mặt trước mấy giờ
+      - không đến khám có mất tiền không
+      - quên đi khám thì có được hoàn không
+      - không đến khám thì phí có được trả lại không
+    answer: >-
+      Trong ngày khám, bạn tới quầy tiếp tân để check-in trước 11:00, trừ khi vé của bạn ghi hạn khác. Quá hạn mà chưa check-in thì vé chuyển thành Vắng mặt:
+      bạn không được khám trong ngày đó, không được hoàn phí khám và cần đặt lịch ngày khác.
+  - id: queue_number
+    title: Số thứ tự khám
+    source: Phạm vi §5.1, §5.3
+    questions:
+      - khi nào có số thứ tự khám
+      - lấy số thứ tự ở đâu
+      - đặt lịch sớm có được khám trước không
+      - người già trẻ em có được ưu tiên khám trước không
+      - sao đặt lịch rồi mà chưa có số
+    shortcuts: [khi nào có số thứ tự, bao giờ có số thứ tự, lấy số thứ tự ở đâu, lấy số thứ tự khi nào]
+    answer: >-
+      Đặt lịch chỉ cấp mã lịch hẹn. Số thứ tự được cấp khi bạn check-in tại quầy, theo thứ tự check-in, nên đặt lịch sớm không có nghĩa là được khám trước.
+      Hàng chờ không có ưu tiên riêng. Số của bạn hiện trên web bệnh nhân.
+  - id: visit_steps
+    title: Quy trình một buổi khám
+    source: Phạm vi §5.1, §5.2
+    questions:
+      - quy trình khám gồm những bước nào
+      - đến bệnh viện thì làm gì trước
+      - trình tự đi khám ra sao
+      - tới nơi rồi phải làm gì
+    answer: >-
+      Khi tới viện, bạn check-in ở quầy tiếp tân để nhận số thứ tự, đo các chỉ số ban đầu, rồi chờ gọi vào phòng bác sĩ. Nếu bác sĩ chỉ định cận lâm sàng,
+      bạn thanh toán, làm hết các dịch vụ đó rồi quay lại đúng bác sĩ ban đầu để nghe kết luận.
+  - id: reschedule_policy
+    title: Quy định đổi lịch
+    source: Phạm vi §6.1
+    questions:
+      - đổi lịch trước mấy giờ
+      - đổi lịch có mất phí không
+      - đổi sang bác sĩ khác khoa hoặc đắt hơn được không
+      - quy định về đổi lịch khám
+    shortcuts: [đổi lịch trước mấy giờ, đổi lịch có mất phí, đổi lịch có mất tiền, đổi lịch có tốn, quy định đổi lịch, chính sách đổi lịch]
+    answer: >-
+      Bạn tự đổi lịch miễn phí trước 05:00 của ngày khám, sang bác sĩ cùng khoa và cùng mức phí còn suất. Từ 05:00 trở đi không đổi được nữa.
+      Muốn sang khoa khác hoặc bác sĩ khác mức phí, bạn hủy lịch rồi đặt lịch mới.
+  - id: cancel_policy
+    title: Quy định hủy lịch
+    source: Phạm vi §6.2
+    questions:
+      - hủy lịch có được hoàn tiền không
+      - hủy lịch trước mấy giờ thì không mất tiền
+      - quy định về hủy lịch khám
+      - hủy sát giờ khám có lấy lại được tiền không
+      - đã check-in rồi có hủy được không
+    shortcuts:
+      - hủy lịch có được hoàn
+      - hủy có được hoàn
+      - hủy thì có được hoàn
+      - hủy lịch có mất phí
+      - hủy lịch có mất tiền
+      - hủy có mất tiền
+      - hủy lịch trước mấy giờ
+      - hủy trước mấy giờ
+      - quy định hủy lịch
+      - chính sách hủy lịch
+    answer: >-
+      Hủy trước 05:00 của ngày khám thì bạn được hoàn toàn bộ phí khám, nhận bằng tiền mặt tại quầy. Từ 05:00 trở đi vẫn hủy được nhưng không được hoàn phí.
+      Sau khi đã check-in, bạn không tự hủy được mà cần liên hệ quầy tiếp tân.
+  - id: refund_how
+    title: Cách nhận tiền hoàn
+    source: Phạm vi §5.6
+    questions:
+      - nhận tiền hoàn ở đâu
+      - hoàn tiền bằng cách nào
+      - tiền hoàn có chuyển về thẻ ngân hàng không
+      - muốn lấy lại tiền thì phải làm gì
+    shortcuts: [nhận tiền hoàn ở đâu, hoàn tiền ở đâu, hoàn tiền bằng cách nào, hoàn tiền như thế nào, hoàn tiền thế nào, hoàn tiền qua thẻ, chính sách hoàn tiền]
+    answer: >-
+      Tiền hoàn chỉ trả bằng tiền mặt tại quầy tiếp tân sau khi nhân viên duyệt, không chuyển về thẻ hay tài khoản ngân hàng.
+      Bạn xem số tiền và trạng thái chờ hoàn trên web bệnh nhân.
+  - id: payment_methods
+    title: Cách thanh toán
+    source: Phạm vi §1.2, §5.1, §5.6
+    questions:
+      - thanh toán bằng cách nào
+      - có trả tiền mặt được không
+      - trả tiền ở đâu
+      - có thể đóng tiền ở quầy không
+      - có những hình thức thanh toán nào
+      - trả bằng thẻ hay chuyển khoản được không
+      - có nhận thẻ ngân hàng không
+    answer: >-
+      Khi đặt lịch trên web, bạn thanh toán phí khám qua VNPAY. Khi đăng ký tại quầy, bạn trả tiền mặt cho tiếp tân.
+      Phí cận lâm sàng bác sĩ chỉ định thì trả qua VNPAY trên web hoặc tiền mặt tại quầy đều được.
+  - id: exam_fee
+    title: Phí khám tính thế nào
+    source: Phạm vi §5.1, §5.5
+    questions:
+      - phí khám bao nhiêu tiền
+      - giá khám của bác sĩ tính thế nào
+      - khám hết bao nhiêu tiền
+      - bảng giá khám bệnh
+      - vì sao giá khám mỗi bác sĩ khác nhau
+      - khám giáo sư có đắt hơn không
+    answer: >-
+      Phí khám tùy cấp bậc của bác sĩ và hiện ngay bên cạnh tên bác sĩ khi bạn tìm lịch, trước khi thanh toán. Nếu bác sĩ chỉ định thêm cận lâm sàng thì
+      từng dịch vụ có giá riêng, bạn xem được trên web trước khi trả.
+  - id: payment_problem
+    title: Đã bị trừ tiền nhưng web chưa ghi nhận
+    source: Phạm vi §5.6
+    questions:
+      - bị trừ tiền nhưng web báo chưa thanh toán
+      - ngân hàng trừ tiền rồi mà không có lịch
+      - thanh toán bị lỗi thì làm sao
+      - bị trừ tiền hai lần
+    answer: >-
+      Bạn đợi vài phút rồi xem lại mục Lịch của tôi, vì hệ thống cần thời gian xác minh với VNPAY. Nếu vẫn chưa thấy, bạn mang biên lai giao dịch tới quầy tiếp tân
+      để tra theo mã giao dịch. Khoản trả thừa sẽ được hoàn bằng tiền mặt tại quầy.
+  - id: cls_payment
+    title: Thanh toán cận lâm sàng
+    source: Phạm vi §5.2, §5.6
+    questions:
+      - khi nào phải trả tiền xét nghiệm siêu âm
+      - hạn trả phí cận lâm sàng là bao lâu
+      - trả tiền xét nghiệm rồi mà không làm thì có được hoàn không
+      - không làm xét nghiệm bác sĩ chỉ định có sao không về chi phí
+    answer: >-
+      Phí xét nghiệm, siêu âm, X-quang, nội soi trả sau khi bác sĩ chỉ định và trước khi làm. Mỗi lần bấm thanh toán có hiệu lực 15 phút, hết hạn thì bấm lại;
+      hạn cuối là hết ngày khám. Dịch vụ đã trả tiền mà bạn tự bỏ không làm thì không được hoàn.
+  - id: return_to_doctor
+    title: Quay lại bác sĩ sau khi có kết quả
+    source: Phạm vi §1.2, §5.2
+    questions:
+      - làm xét nghiệm xong thì đi đâu
+      - quay lại đọc kết quả có phải trả thêm tiền không
+      - có kết quả rồi gặp lại bác sĩ nào
+      - có phải đặt lại lịch để nghe kết quả không
+    answer: >-
+      Khi đủ kết quả, bạn quay lại đúng bác sĩ và phòng khám ban đầu trong ngày, không phải đặt lịch lại và không trả thêm phí khám.
+      Web bệnh nhân sẽ báo khi tới lúc quay lại phòng.
+  - id: view_results
+    title: Xem kết quả khám và xét nghiệm
+    source: Phạm vi §5.2, §7
+    questions:
+      - xem kết quả xét nghiệm ở đâu
+      - bao giờ có kết quả xét nghiệm trên web
+      - sao chưa thấy kết quả khám
+      - xem đơn thuốc ở đâu
+    answer: >-
+      Bạn xem kết quả, kết luận và đơn thuốc ở mục Kết quả trên web bệnh nhân. Kết quả cận lâm sàng chỉ hiện sau khi bác sĩ khám ban đầu đã kết luận.
+      Hồ sơ cần được tiếp tân xác minh thì mới xem được phần này.
+  - id: doctor_absent
+    title: Bác sĩ nghỉ đột xuất
+    source: Phạm vi §6.3
+    questions:
+      - bác sĩ nghỉ thì lịch của tôi thế nào
+      - bị đổi bác sĩ khác có được hoàn tiền không
+      - bệnh viện hủy lịch thì có được trả lại tiền không
+    answer: >-
+      Nếu bác sĩ nghỉ đột xuất, bệnh viện xếp bác sĩ khác, giữ nguyên suất và phí đã trả, và báo trên web. Bạn không đồng ý thì được hủy và hoàn toàn bộ phí khám,
+      kể cả sau 05:00. Không có người thay thì bạn được hoàn toàn bộ, hoặc đổi miễn phí sang bác sĩ cùng mức phí còn suất.
+  - id: insurance
+    title: Bảo hiểm y tế
+    source: Phạm vi §2.2
+    questions:
+      - có khám bảo hiểm y tế không
+      - dùng thẻ bhyt được không
+      - bảo hiểm có chi trả không
+    answer: >-
+      Hệ thống đặt lịch hiện chưa hỗ trợ bảo hiểm y tế, nên phí khám và cận lâm sàng bạn thanh toán trực tiếp.
+  - id: medicine_purchase
+    title: Mua thuốc
+    source: Phạm vi §2.2
+    questions:
+      - bệnh viện có bán thuốc không
+      - mua thuốc theo đơn ở đâu
+      - có giao thuốc về nhà không
+    answer: >-
+      Hệ thống chỉ lưu đơn thuốc bác sĩ kê để bạn xem lại, không bán và không giao thuốc.
+  - id: emergency_inpatient
+    title: Cấp cứu và nội trú
+    source: Phạm vi §2.2
+    questions:
+      - có nhận cấp cứu không
+      - có nằm viện nội trú được không
+      - ban đêm có khám không
+    answer: >-
+      Hệ thống này chỉ dùng để đặt lịch khám ngoại trú, không tiếp nhận cấp cứu hay nội trú. Trường hợp khẩn cấp, bạn gọi 115 hoặc tới cơ sở cấp cứu gần nhất ngay.

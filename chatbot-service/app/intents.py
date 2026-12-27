@@ -13,6 +13,7 @@ from decimal import Decimal
 
 from app.backend import BackendError, BackendNotFound, SessionExpired
 from app.config_tables import Tables
+from app.hospital_info import Found
 from app.router import ACTION_INTENT, Routed
 from app.schemas import ChatContext, ChatState, Proposal, TurnOption, TurnResponse
 from app.slots import VIETNAM, date_examples, format_date
@@ -20,7 +21,7 @@ from app.tools.models import AppointmentOut, SlotOption
 from app.tools.read_tools import ReadTools
 
 MAX_OPTIONS = 5
-TOOL_INTENTS = frozenset({"SEARCH_SLOTS", "BOOK", "VIEW_APPOINTMENTS", "RESCHEDULE", "CANCEL", "VIEW_TICKET", "VIEW_EXAM_PAYMENT", "VIEW_VISIT_HISTORY"})
+TOOL_INTENTS = frozenset({"SEARCH_SLOTS", "BOOK", "VIEW_APPOINTMENTS", "RESCHEDULE", "CANCEL", "VIEW_TICKET", "VIEW_EXAM_PAYMENT", "VIEW_VISIT_HISTORY", "HOSPITAL_INFO"})
 
 
 class ToolIntentHandler:
@@ -44,6 +45,8 @@ class ToolIntentHandler:
                     return await self._ticket(ctx, today)
                 case "VIEW_EXAM_PAYMENT":
                     return await self._payments(ctx, today)
+                case "HOSPITAL_INFO":
+                    return self._hospital_info(slots.get("topic"), ctx.turn.text), state  # giữ State để đặt lịch dở vẫn tiếp tục được
                 case "VIEW_VISIT_HISTORY":
                     return await self._visits(ctx)
                 case "CANCEL":
@@ -87,6 +90,17 @@ class ToolIntentHandler:
             TurnResponse(reply=intro + self._t.template("slots_found", **values), intent="SEARCH_SLOTS", options=options, facts=_doctor_facts(doctors)),
             state,
         )
+
+    def _hospital_info(self, topic: str | None, question: str) -> TurnResponse:
+        """Nguyên văn mục đã duyệt, kèm tên mục để bệnh nhân biết đang đọc về việc gì. Không gọi .NET, không để model viết lại."""
+        found = Found(entry=self._t.info.by_id[topic]) if topic else self._t.info.search(question)
+        if found.entry:
+            reply = f"{found.entry.title}\n{found.entry.answer}"
+        elif found.near:
+            reply = self._t.template("info_near", titles="; ".join(f"“{e.title}”" for e in found.near))
+        else:
+            reply = self._t.template("info_none")
+        return TurnResponse(reply=reply, intent="HOSPITAL_INFO")
 
     async def _appointments(self, ctx: ChatContext, today: date) -> tuple[TurnResponse, ChatState]:
         upcoming = _upcoming(await self._tools.list_my_appointments(ctx), today)

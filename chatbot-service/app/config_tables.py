@@ -1,4 +1,5 @@
-"""Nạp và kiểm hai bảng cấu hình: định tuyến (config/routing.yaml) và gợi ý chuyên khoa (config/specialty_hints.yaml).
+"""Nạp và kiểm các bảng cấu hình: định tuyến (config/routing.yaml), gợi ý chuyên khoa (config/specialty_hints.yaml) và quy định
+bệnh viện (config/hospital_info.yaml).
 
 Cấu hình sai thì dịch vụ không khởi động (lỗi ngay, không chạy với bảng hỏng). Mỗi lần đổi bảng phải chạy lại bộ kịch bản.
 """
@@ -11,6 +12,7 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.hospital_info import HospitalInfo, InfoIndex
 from app.schemas import ToolIntent
 from app.textnorm import Phrase
 
@@ -44,6 +46,8 @@ REQUIRED_TEMPLATES = (
     "proposal_ready",
     "proposal_press_button",
     "proposal_dropped",
+    "info_near",
+    "info_none",
 )
 
 
@@ -110,10 +114,11 @@ class RoutingTable(_Strict):
 
 
 class Tables:
-    """Hai bảng đã kiểm, kèm cụm từ đã chuẩn hóa sẵn để so khớp."""
+    """Các bảng đã kiểm, kèm cụm từ đã chuẩn hóa sẵn để so khớp."""
 
-    def __init__(self, routing: RoutingTable, specialties: SpecialtyTable) -> None:
+    def __init__(self, routing: RoutingTable, specialties: SpecialtyTable, info: HospitalInfo) -> None:
         self.routing = routing
+        self.info = InfoIndex(info)
         self.specialties = specialties
         self.red_flags = [Phrase.of(p) for p in specialties.red_flags]
         self.symptom_words = [Phrase.of(p) for p in specialties.symptom_words]
@@ -139,7 +144,9 @@ class Tables:
     @property
     def version(self) -> str:
         """Phiên bản cấu hình, ghi kèm kết quả bộ kịch bản (Giải pháp §11.2)."""
-        return f"routing {self.routing.version}; specialty {self.specialties.version} ({self.specialties.status})"
+        info = self.info.info
+        return (f"routing {self.routing.version}; specialty {self.specialties.version} ({self.specialties.status});"
+                f" info {info.version} ({info.status})")
 
 
 def load_tables(config_dir: Path) -> Tables:
@@ -147,4 +154,5 @@ def load_tables(config_dir: Path) -> Tables:
         with (config_dir / name).open(encoding="utf-8") as f:
             return yaml.safe_load(f)
 
-    return Tables(RoutingTable.model_validate(read("routing.yaml")), SpecialtyTable.model_validate(read("specialty_hints.yaml")))
+    return Tables(RoutingTable.model_validate(read("routing.yaml")), SpecialtyTable.model_validate(read("specialty_hints.yaml")),
+                  HospitalInfo.model_validate(read("hospital_info.yaml")))

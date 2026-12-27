@@ -3,7 +3,8 @@
 Thứ tự kiểm cố định:
   1. Dấu hiệu nguy hiểm — luôn trước tiên, kể cả khi câu cũng khớp chuyên khoa hay intent (§11.3.4 bước 2).
   2. Hỏi tư vấn chuyên môn (chẩn đoán, thuốc, kê đơn, xét nghiệm) — từ chối (Phạm vi §2.2).
-  3. Chào hỏi / hỏi chatbot làm được gì.
+  3. Hỏi quy định bằng cụm từ đã khai ("hủy lịch có được hoàn tiền không") — trả lời ngay, trước khi hiểu nhầm thành lệnh hủy.
+     Chào hỏi / hỏi chatbot làm được gì.
   4. Trả lời cho lượt trước: "chọn 2" với danh sách vừa hiện; "đồng ý"/"thôi" khi có thẻ chờ (không thực thi gì, BOT-05).
      Cụm từ của intent (bảng intents). Tìm lịch thì trích luôn ngày và tên khoa trong câu; đổi/hủy thì trích mã lịch và ngày.
   5. Nhắc tên khoa ("khám da liễu", hoặc bấm chọn khoa vừa được gợi ý) — tìm lịch khoa đó.
@@ -38,6 +39,7 @@ class Routed:
     has_symptoms: bool = False
     # SEARCH_SLOTS: slot đã có sau lượt này (gộp với slot của lượt trước): service_date (ISO), specialty_code (bệnh nhân nói tên khoa)
     # hoặc specialty_codes (khoa bảng gợi ý theo triệu chứng).
+    # HOSPITAL_INFO: topic (mã mục trong hospital_info.yaml).
     # CANCEL, RESCHEDULE: xem parse_change. Mọi intent có thẻ: pick (số thứ tự vừa chọn) hoặc reply ("confirm" | "decline").
     slots: dict = field(default_factory=dict)
 
@@ -54,6 +56,8 @@ def route(tables: Tables, state: ChatState, text: str | None, suggestion: Sugges
         return Routed("SHORTCUT", "EMERGENCY")
     if message.any(tables.medical_advice):
         return Routed("SHORTCUT", "OUT_OF_SCOPE")
+    if topic := tables.info.shortcut(message):
+        return Routed("SHORTCUT", "HOSPITAL_INFO", slots={"topic": topic})
     if message.any(tables.help):
         return Routed("SHORTCUT", "HELP")
 
