@@ -132,8 +132,7 @@ def format_date(value: date) -> str:
 
 
 def date_examples(today: date, skip: date | None = None) -> str:
-    """Ví dụ cách nói ngày, tính từ hôm nay để không gợi ý ngày đã qua; skip: ngày của lịch đang đổi."""
-    days = [d for d in (today + timedelta(days=n) for n in range(1, 8)) if d != skip]
-    first, weekday, numeric = days[0], days[2], days[4]
-    near = "ngày mai" if first == today + timedelta(days=1) else "ngày kia"
-    return f"{near} ({first:%d/%m}), {_WEEKDAYS[weekday.weekday()][1][0]} ({weekday:%d/%m}), {numeric:%d/%m}"
+    """Ba ngày gần nhất làm ví dụ, ví dụ "ngày mai (28/12), ngày kia (29/12), thứ tư (30/12)"; skip: ngày của lịch đang đổi."""
+    names = {1: "ngày mai", 2: "ngày kia"}
+    days = [(n, today + timedelta(days=n)) for n in range(1, 5)]
+    return ", ".join(f"{names.get(n) or _WEEKDAYS[d.weekday()][1][0]} ({d:%d/%m})" for n, d in [x for x in days if x[1] != skip][:3])

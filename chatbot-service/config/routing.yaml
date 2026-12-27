@@ -82,8 +82,10 @@ templates:
   change_pick: "Bạn muốn {action} nào? Bấm nút ở lịch đó, hoặc gõ “chọn” kèm số thứ tự."
   change_not_found: "Mình không thấy lịch hẹn khớp với yêu cầu. Các lịch còn {action} được:"
   reschedule_ask_date: "Bạn muốn đổi lịch {number} (ngày {date}) sang ngày nào? Ví dụ: {examples}."
-  reschedule_options: "Các bác sĩ cùng mức phí còn suất ngày {date} để đổi lịch {number}. Bạn chọn một bác sĩ, hoặc gõ ngày khác:"
-  reschedule_no_doctor: "Ngày {date} không còn bác sĩ cùng mức phí để đổi lịch {number}. Bạn gõ ngày khác giúp mình."
+  reschedule_options: "Các bác sĩ{specialty} cùng mức phí còn suất ngày {date} để đổi lịch {number}. Bạn chọn một bác sĩ, hoặc gõ ngày khác:"
+  reschedule_no_doctor: >-
+    Ngày {date} không còn bác sĩ{specialty} cùng mức phí để đổi lịch {number}. Bạn gõ ngày khác giúp mình. Muốn khám bác sĩ khác mức phí
+    hoặc khoa khác thì hủy lịch này rồi đặt lịch mới; hủy trước 05:00 ngày khám được hoàn đủ phí khám bằng tiền mặt tại quầy.
   pick_out_of_range: "Danh sách vừa rồi có số từ 1 đến {count}. Bạn chọn lại giúp mình."
   proposal_ready: "Bạn kiểm tra thẻ bên dưới rồi bấm nút trên thẻ để thực hiện. Hiện chưa có gì thay đổi."
   proposal_press_button: "Để thực hiện, bạn bấm nút trên thẻ ở trên giúp mình. Mình không thực hiện thay cho bạn qua tin nhắn."

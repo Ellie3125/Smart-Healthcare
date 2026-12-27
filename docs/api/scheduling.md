@@ -280,7 +280,7 @@ Chung: policy `PatientOnly`. Lịch không có, không do người gọi đặt,
 - Tiến trình đặt lịch của người gọi ở trạng thái `Draft`, `Held`, `WaitingPayment`, `Confirming`, `NeedsReselection`, ngày khám từ hôm nay (giờ Việt Nam theo DB), mới cập nhật trước, tối đa 20; bỏ hồ sơ người gọi đã mất quyền Booking.
 - 200 mảng `{ bookingAttemptId, patientId, serviceDate, doctorId?, status, currentStep, expiresAtUtc?, allowedActions }`; `status`/`allowedActions` tính như `GET /patient/booking-attempts/{id}` (§4.4).
 
-Không làm route riêng: `reschedule-options` (web lọc `GET /patient/doctors?serviceDate=` theo `examFee` bằng `appliedConsultationFee`; server vẫn kiểm `DifferentFee`), `ticket` (dùng `GET /patient/appointments/{id}`; mã QR là `appointmentNumber`).
+Không làm route riêng: `reschedule-options` (web và chatbot lọc `GET /patient/doctors?serviceDate=` theo cùng khoa với bác sĩ của lịch cũ và `examFee` bằng `appliedConsultationFee`; server kiểm `DifferentFee`, chưa kiểm khoa), `ticket` (dùng `GET /patient/appointments/{id}`; mã QR là `appointmentNumber`).
 
 ### 4.8 Hàng đợi phòng: gọi người tiếp theo, bắt đầu, khám xong, trả về hàng chờ (W3-03, W3-08; v0.7, 17/11/2026)
 
