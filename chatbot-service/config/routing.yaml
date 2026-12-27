@@ -98,6 +98,11 @@ templates:
     Hồ sơ này chưa được xác minh danh tính nên chưa xem được lịch sử khám. Bạn mang giấy tờ tùy thân tới quầy tiếp tân
     để xác minh, sau đó xem được ở đây và ở mục Hồ sơ khám.
 
+  info_near: >-
+    Mình chưa chắc bạn muốn hỏi mục nào. Các mục gần nhất: {titles}. Bạn gõ tên mục hoặc hỏi rõ hơn giúp mình. Nếu không phải các mục này
+    thì mình chưa có thông tin, bạn hỏi quầy tiếp tân nhé.
+  info_none: "Mình chưa có thông tin về câu này. Bạn hỏi quầy tiếp tân giúp mình nhé."
+
 # Nhãn hiển thị cho trạng thái do API .NET trả về; trạng thái lạ hiển thị nguyên mã.
 status_labels:
   Scheduled: đã xác nhận, chưa check-in

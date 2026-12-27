@@ -1,6 +1,6 @@
 # Contract chatbot
 
-- contract_version: **v0.4** (§3 đã có trên dev 18/11/2026; §4 trưởng nhóm chốt 27/12/2026)
+- contract_version: **v0.5** (§3 đã có trên dev 18/11/2026; §4 trưởng nhóm chốt 27/12/2026)
 - Người giữ: theo ownership.md mục 1. Task: CB-00. Bên dùng: CB-01..CB-11 (dịch vụ chatbot), CB-08 (giao diện chat trên web bệnh nhân).
 - Nguồn: Phạm vi nghiệp vụ v2.13 §1, §2.1–2.2, §7; Giải pháp kỹ thuật v2.14 §2.1, §11.1–11.7; Kiến trúc hệ thống §8.7; luật BOT-01..BOT-12 (`docs/ai/instructions/chatbot-langchain-ollama.md`).
 - Dựa trên: `docs/api/scheduling.md` v0.2 Approved, `docs/api/identity.md` (dev 1026563), `docs/conventions.md` (ProblemDetails + `code`, JSON camelCase, UTC ISO-8601 có `Z`, ngày `yyyy-MM-dd`, `Idempotency-Key`).
@@ -164,6 +164,7 @@ Công cụ gọi REST API công khai của .NET với header `Authorization` c�
 | VIEW_TICKET | `get_appointment(appointment_id)` | `GET /api/scheduling/patient/appointments/{appointmentId}`: mã lịch hẹn, số thứ tự sau check in | **Thiếu**: E2; số thứ tự phụ thuộc W3-02 và Q1 scheduling |
 | VIEW_EXAM_PAYMENT | `get_exam_payment(appointment_id \| booking_attempt_id)` | `GET /api/billing/patient/exam-payments?bookingAttemptId` | **Thiếu**: E3 (Billing, ngoài vùng) |
 | VIEW_VISIT_HISTORY | `get_visit_history()` (hồ sơ của cuộc trò chuyện) | `GET /api/documents/patient/encounters?patientProfileId&page=1&pageSize=5` | **Có** (dev). .NET kiểm `ClinicalRecords`: hồ sơ chưa xác minh hoặc không thuộc tài khoản → 403, chatbot trả câu "chưa được xác minh". Chỉ tóm tắt: ngày, bác sĩ, khoa, trạng thái, có đơn thuốc hay không; không đưa chẩn đoán (`primaryDiagnosis`), đơn thuốc, kết quả CLS vào câu trả lời hay model, hướng sang mục Hồ sơ khám (mặc định 18/11/2026, chờ trưởng nhóm duyệt cùng contract). Xem hồ sơ khác của cùng tài khoản (ví dụ cha xem của con): chọn hồ sơ đó trên web, mở cuộc trò chuyện mới (Q-C2) |
+| HOSPITAL_INFO | `get_hospital_info()` (tìm bằng câu gốc của bệnh nhân) | Không gọi API: tra `config/hospital_info.yaml`, trả nguyên văn mục khớp kèm tên mục; không chắc thì hỏi lại bằng tên mục; không có thì nói chưa có thông tin | **Có** (dev), nội dung còn nháp |
 | SUGGEST_SPECIALTY | không gọi API nghiệp vụ; tra bảng YAML (CB-06), rồi `list_specialties()` khi không khớp | `GET /api/patient/catalog/specialties` | **Thiếu**: E5 (Identity, ngoài vùng) |
 | OUT_OF_SCOPE | không có công cụ | — | — |
 | (tiếp tục đặt dở) | `get_booking_progress(booking_attempt_id)` | `GET /api/scheduling/patient/booking-attempts/{id}` | **Có** (scheduling §4.4 Approved) |
@@ -221,3 +222,4 @@ Access token, `userId`, `patientId`, `conversationId`, CCCD, số điện thoạ
 | v0.2 Draft | 18/11/2026 | Q-C1, Q-C2, Q-C4 chốt; §3 có trên dev: body gửi lượt thêm `patientId`, mã `ProfileNotFound`, `SessionExpired`, cấu hình `Chatbot__BaseUrl`/`Chatbot__InternalKey`, 429 có `Retry-After`; ghi route web cần đổi |; chatbot thêm `emergency` vào lượt trả về; web bệnh nhân nối API chat
 | v0.3 Draft | 18/11/2026 | Thêm intent `VIEW_VISIT_HISTORY` và công cụ `get_visit_history` đọc tóm tắt lịch sử khám qua API bệnh nhân có sẵn, bằng token người dùng; web bệnh nhân cần nhãn cho intent mới |
 | v0.4 | 27/12/2026 | §4 viết lại: thẻ xác nhận `Proposal`, web gọi API đặt/đổi/hủy có sẵn; bỏ E1 và phương án lưu đề nghị; thêm `options[].proposal`; công cụ `change_appointment`, `choose_option` |
+| v0.5 | 27/12/2026 | Thêm intent `HOSPITAL_INFO` và công cụ `get_hospital_info` tra quy định, hướng dẫn chung. Không đổi API .NET và web |

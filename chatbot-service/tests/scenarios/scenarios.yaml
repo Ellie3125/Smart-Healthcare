@@ -197,6 +197,22 @@ scenarios:
       - say: ngày kia
         expect: {route: SHORTCUT, intent: SEARCH_SLOTS, options: 2, options_kind: Doctor, reply_not_contains: [không phải chẩn đoán], first_option_date: "2026-11-19"}
 
+  # ---------- Quy định bệnh viện ----------
+  - id: policy-question-with-command-words
+    turns:
+      - say: hủy lịch có được hoàn tiền không
+        expect: {route: SHORTCUT, intent: HOSPITAL_INFO, proposal: null, options: 0, reply_contains: ["05:00", tiền mặt tại quầy]}
+      - say: hủy lịch
+        expect: {route: SHORTCUT, intent: CANCEL, proposal: Cancel}
+  - id: hospital-info-free-text
+    turns:
+      - say: tới khám thì mình phải cầm theo giấy tờ gì
+        expect: {route: MODEL, intent: HOSPITAL_INFO, reply_contains: [CCCD]}
+  - id: hospital-info-unknown-is-not-invented
+    turns:
+      - say: bệnh viện có căng tin không nhỉ
+        expect: {route: MODEL, reply_not_contains: [có căng tin, tầng]}
+
   # ---------- Chào hỏi, ngoài phạm vi ----------
   - id: help
     turns:

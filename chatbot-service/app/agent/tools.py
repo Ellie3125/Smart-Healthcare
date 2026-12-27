@@ -94,6 +94,12 @@ def build_tools(tables: Tables, handler: ToolIntentHandler) -> list:
         return await run(runtime.context, "VIEW_VISIT_HISTORY")
 
     @tool(return_direct=True)
+    async def get_hospital_info(runtime: ToolRuntime[ChatContext]) -> str:
+        """Tra quy định và hướng dẫn chung của bệnh viện: giấy tờ cần mang, giờ khám, quy trình, cách đặt, thanh toán, đổi, hủy, hoàn tiền.
+        Không dùng cho lịch, vé hay khoản tiền của riêng bệnh nhân."""
+        return await run(runtime.context, "HOSPITAL_INFO")
+
+    @tool(return_direct=True)
     async def change_appointment(action: Literal["cancel", "reschedule"], runtime: ToolRuntime[ChatContext],
                                  appointment_date_text: str | None = None, new_date_text: str | None = None) -> str:
         """Chuẩn bị thẻ hủy hoặc đổi lịch hẹn để bệnh nhân tự bấm xác nhận. Không tự hủy hay đổi lịch.
@@ -125,4 +131,4 @@ def build_tools(tables: Tables, handler: ToolIntentHandler) -> list:
             return await run(ctx, "SEARCH_SLOTS", note="Mình chưa có danh sách nào để chọn.")
         return await run(ctx, ACTION_INTENT[choices[0]["action"]], {"pick": number})
 
-    return [search_doctors, list_my_appointments, get_tickets, get_exam_payments, get_visit_history, change_appointment, choose_option]
+    return [search_doctors, list_my_appointments, get_tickets, get_exam_payments, get_visit_history, get_hospital_info, change_appointment, choose_option]
