@@ -13,6 +13,7 @@ Thiếu so với contract (ghi lại để nối khi .NET có):
 from __future__ import annotations
 
 from datetime import date
+from uuid import UUID
 
 from app.backend import BackendClient
 from app.schemas import ChatContext
@@ -28,14 +29,9 @@ class ReadTools:
 
     async def search_doctors(self, ctx: ChatContext, service_date: date, specialty_names: list[str] | None = None) -> list[SlotOption]:
         """Bác sĩ còn suất trong ngày, lọc theo các tên chuyên khoa nếu có. Bác sĩ hết suất bị bỏ."""
-        page = await self._backend.get(
-            "/api/scheduling/patient/doctors",
-            ctx.access_token,
-            {"serviceDate": service_date.isoformat(), "page": 1, "pageSize": PAGE_SIZE},
-        )
         wanted = {plain(name) for name in specialty_names or []}
         options = []
-        for item in page.get("items", []):
+        for item in await self._doctor_items(ctx, service_date):
             if item.get("availableSlots", 0) <= 0:
                 continue
             if wanted and plain(item.get("specialtyName") or "") not in wanted:
@@ -53,6 +49,22 @@ class ReadTools:
                 )
             )
         return options
+
+    async def doctor_specialty(self, ctx: ChatContext, doctor_id: UUID, dates: list[date]) -> str | None:
+        """Tên khoa của bác sĩ, đọc từ danh sách bác sĩ của các ngày này (API lịch hẹn không trả khoa); kể cả khi đã hết suất."""
+        for day in dates:
+            for item in await self._doctor_items(ctx, day):
+                if UUID(item["doctorId"]) == doctor_id and item.get("specialtyName"):
+                    return item["specialtyName"]
+        return None
+
+    async def _doctor_items(self, ctx: ChatContext, service_date: date) -> list[dict]:
+        page = await self._backend.get(
+            "/api/scheduling/patient/doctors",
+            ctx.access_token,
+            {"serviceDate": service_date.isoformat(), "page": 1, "pageSize": PAGE_SIZE},
+        )
+        return page.get("items", [])
 
     async def list_my_appointments(self, ctx: ChatContext) -> list[AppointmentOut]:
         """Lịch hẹn của hồ sơ trong cuộc trò chuyện, mới nhất trước (một trang 50)."""

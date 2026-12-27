@@ -360,8 +360,13 @@ export const bookingApi = {
   // Không có route reschedule-options: lấy bác sĩ ngày mới; chỉ bác sĩ cùng mức phí đổi được (server vẫn kiểm `DifferentFee`).
   listRescheduleOptions: async (appointmentId: string, targetDate: string): Promise<RescheduleOption[]> => {
     const [a, page] = await Promise.all([getAppointment(appointmentId), searchDoctors({ serviceDate: targetDate, pageSize: 50 })]);
+    // Chỉ đổi trong cùng khoa. Lịch hẹn không trả khoa nên lấy theo bác sĩ của lịch cũ, ở ngày đích rồi ngày khám cũ.
+    const isOldDoctor = (d: DoctorSearchItem) => d.doctorId === a.doctorId;
+    const old =
+      page.items.find(isOldDoctor) ??
+      (await searchDoctors({ serviceDate: a.serviceDate, pageSize: 50 })).items.find(isOldDoctor);
     return page.items
-      .filter((d) => d.remainingSlots > 0)
+      .filter((d) => d.remainingSlots > 0 && d.specialtyId === old?.specialtyId)
       .map((d) => ({
         doctorId: d.doctorId,
         doctorName: d.fullName,

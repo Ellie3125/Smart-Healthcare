@@ -31,7 +31,9 @@ def chat(tmp_path):
 
 
 def two_appointments() -> FakeDotnet:
-    return FakeDotnet(more_appointments=[appointment(PATIENT, SECOND, "2026-11-25", doctor="BS Trần Thị Da")])
+    fake = FakeDotnet()
+    fake.more_appointments = [appointment(PATIENT, SECOND, "2026-11-25", doctor="BS Trần Thị Da", doctor_id=fake.doctor_ids[0])]
+    return fake
 
 
 # ---------- Đặt ----------
@@ -104,6 +106,19 @@ def test_reschedule_asks_date_then_lists_same_fee_doctors(chat):
     card = body["options"][0]["proposal"]
     assert (card["action"], card["appointmentNumber"], card["serviceDate"]) == ("Reschedule", FRIDAY, "2026-11-25")
     assert body["options"][0]["appointmentId"] == card["appointmentId"]
+
+
+def test_reschedule_offers_only_the_same_specialty_even_when_the_fee_matches(chat):
+    fake = FakeDotnet()  # lịch cũ khoa Tim mạch, phí 150.000 như bác sĩ khoa Da liễu
+    fake.more_appointments = [appointment(PATIENT, SECOND, "2026-11-25", doctor="BS Lê Văn Tim", doctor_id=fake.doctor_ids[1])]
+    body = chat(f"đổi lịch {SECOND} sang 26/11", fake=fake)
+    assert body["options"] == []
+    assert "Khoa Tim mạch cùng mức phí" in body["reply"] and "hủy lịch này rồi đặt lịch mới" in body["reply"]
+
+
+def test_reschedule_unknown_specialty_offers_nobody(chat):
+    fake = FakeDotnet(more_appointments=[appointment(PATIENT, SECOND, "2026-11-25", doctor="BS Đã Nghỉ")])
+    assert chat(f"đổi lịch {SECOND} sang 26/11", fake=fake)["options"] == []
 
 
 def test_reschedule_in_one_sentence_then_pick(chat):

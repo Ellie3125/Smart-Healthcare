@@ -195,13 +195,15 @@ class ToolIntentHandler:
         if service_date < today:
             return TurnResponse(reply=self._t.template("past_date", date=format_date(service_date)), intent="RESCHEDULE"), waiting
 
-        # Chỉ đổi được trong cùng mức phí (Phạm vi §6.1); .NET kiểm lại khi thực hiện. Bác sĩ đang khám đứng đầu.
+        # Cùng khoa với lịch cũ (chốt 27/12/2026) và cùng mức phí (Phạm vi §6.1; .NET kiểm lại phí). Bác sĩ đang khám đứng đầu.
+        # Không biết khoa của lịch cũ thì không gợi ý bác sĩ khoa khác.
+        specialty = await self._tools.doctor_specialty(ctx, old.doctor_id, [service_date, old.service_date])
         doctors = [
-            d for d in await self._tools.search_doctors(ctx, service_date)
+            d for d in (await self._tools.search_doctors(ctx, service_date, [specialty]) if specialty else [])
             if d.exam_fee == old.fee and (d.doctor_id, d.service_date) != (old.doctor_id, old.service_date)
         ]
         doctors = sorted(doctors, key=lambda d: d.doctor_id != old.doctor_id)[:MAX_OPTIONS]
-        values = {"date": format_date(service_date), "number": old.appointment_number}
+        values = {"date": format_date(service_date), "number": old.appointment_number, "specialty": f" {specialty}" if specialty else ""}
         if not doctors:
             return TurnResponse(reply=self._t.template("reschedule_no_doctor", **values), intent="RESCHEDULE"), waiting
         options = [_doctor_option(d, _doctor_card(d, old)) for d in doctors]

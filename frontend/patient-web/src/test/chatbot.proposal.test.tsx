@@ -199,7 +199,9 @@ describe('Thẻ xác nhận của chatbot', () => {
     const firstName = select.options[0].text.split(' (')[0];
     fireEvent.change(select, { target: { value: second } });
     await waitFor(() => expect(asked).toEqual([first, second]));
-    await waitFor(() => expect(screen.queryByText('Tìm lịch khám', { selector: 'p' })).not.toBeInTheDocument());
+    // Chờ khung chat mới thật sự mở (lúc đang tải thì câu cũ cũng tạm biến mất).
+    await waitFor(() => expect(sessionStorage.getItem('patient_chat')).toContain('conv-2'));
+    await waitFor(() => expect(sessionStorage.getItem('patient_chat')).not.toContain('Tìm lịch khám'));
 
     // Câu trả lời của hồ sơ cũ tới sau khi đã sang hồ sơ mới.
     reply({ data: { reply: 'Thẻ của bạn', suggestions: [], proposal: BOOK, options: [] } });
@@ -271,5 +273,22 @@ describe('Thẻ xác nhận của chatbot', () => {
 
     clearPatientSession();
     expect(sessionStorage.getItem('patient_chat')).toBeNull();
+  });
+
+  it('Khung chat: cuộc trò chuyện hết hạn thì mở cuộc mới nhưng vẫn giữ nội dung đang hiện', async () => {
+    let n = 0;
+    record('POST', CONVERSATIONS, () => ({ status: 201, data: { conversationId: `conv-${++n}`, patientId: 'prof-self', available: true } }));
+    renderApp(<ChatbotPage />);
+    const suggestion = await screen.findByRole('button', { name: /Xem lịch của tôi/i });
+    await waitFor(() => expect(suggestion).toBeEnabled());
+    fireEvent.click(suggestion);
+    await screen.findByText(/Bạn có 1 lịch hẹn sắp tới/i);
+
+    record('POST', `${CONVERSATIONS}/:id/messages`, () => ({ status: 404, data: { code: 'ConversationNotFound' } }));
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'ngày mai' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi' }));
+    await waitFor(() => expect(n).toBe(2));
+    await waitFor(() => expect(sessionStorage.getItem('patient_chat')).toContain('conv-2'));
+    expect(screen.getByText(/Bạn có 1 lịch hẹn sắp tới/i)).toBeInTheDocument();
   });
 });

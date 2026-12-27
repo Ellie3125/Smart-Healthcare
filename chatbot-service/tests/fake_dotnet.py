@@ -22,10 +22,10 @@ USER = str(uuid.uuid4())
 MODEL_HOST = "model.example.test"
 
 
-def appointment(patient, number, service_date, status="Scheduled", doctor="BS Nguyễn Văn A", fee=150000):
+def appointment(patient, number, service_date, status="Scheduled", doctor="BS Nguyễn Văn A", fee=150000, doctor_id=None):
     return {
         "appointmentId": str(uuid.uuid4()), "appointmentNumber": number, "status": status, "patientId": patient,
-        "doctorId": str(uuid.uuid4()), "doctorName": doctor, "serviceDate": service_date, "assignedRoomId": str(uuid.uuid4()),
+        "doctorId": doctor_id or str(uuid.uuid4()), "doctorName": doctor, "serviceDate": service_date, "assignedRoomId": str(uuid.uuid4()),
         "appliedConsultationFee": fee, "currency": "VND", "confirmedAtUtc": "2026-11-16T01:00:00Z",
         "checkInDeadlineUtc": f"{service_date}T04:00:00Z", "cancelledAtUtc": None,
     }
@@ -90,7 +90,7 @@ class FakeDotnet:
                 return httpx.Response(200, json={"page": 1, "pageSize": 50, "hasMore": False,
                                                  "items": [appointment(OTHER_PATIENT, "LH261119-BBBB0001", "2026-11-19")]})
             return httpx.Response(200, json={"page": 1, "pageSize": 50, "hasMore": False, "items": [
-                appointment(PATIENT, "LH261120-AAAA0001", "2026-11-20"),
+                appointment(PATIENT, "LH261120-AAAA0001", "2026-11-20", doctor_id=self.doctor_ids[2]),  # khoa Da liễu, bác sĩ đã hết suất
                 appointment(PATIENT, "LH261118-AAAA0002", "2026-11-18", status="CheckedIn"),
                 appointment(PATIENT, "LH261101-AAAA0003", "2026-11-01", status="Completed"),
                 appointment(PATIENT, "LH261125-AAAA0004", "2026-11-25", status="Cancelled"),
