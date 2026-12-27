@@ -6,6 +6,7 @@ Quan trọng nhất là "context" dùng để fine-tune phải trùng thứ chat
 from __future__ import annotations
 
 import json
+import re
 import sys
 import types
 from pathlib import Path
@@ -56,7 +57,7 @@ def tools_sent_to_ollama() -> list[dict]:
 @pytest.mark.parametrize("path", [FINETUNE, DEMO])
 def test_notebook_compiles_and_has_no_saved_output(path):
     for cell_id, source in cells(path).items():
-        compile(source, cell_id, "exec")
+        compile(re.sub(r"^!.*", "pass", source, flags=re.MULTILINE), cell_id, "exec")  # "!pip" là cú pháp của Colab
     notebook = json.loads(path.read_text(encoding="utf-8"))
     assert all(not c.get("outputs") and c.get("execution_count") is None for c in notebook["cells"])
 
