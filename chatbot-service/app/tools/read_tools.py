@@ -26,19 +26,19 @@ class ReadTools:
     def __init__(self, backend: BackendClient) -> None:
         self._backend = backend
 
-    async def search_doctors(self, ctx: ChatContext, service_date: date, specialty_name: str | None = None) -> list[SlotOption]:
-        """Bác sĩ còn suất trong ngày, lọc theo tên chuyên khoa nếu có. Bác sĩ hết suất bị bỏ."""
+    async def search_doctors(self, ctx: ChatContext, service_date: date, specialty_names: list[str] | None = None) -> list[SlotOption]:
+        """Bác sĩ còn suất trong ngày, lọc theo các tên chuyên khoa nếu có. Bác sĩ hết suất bị bỏ."""
         page = await self._backend.get(
             "/api/scheduling/patient/doctors",
             ctx.access_token,
             {"serviceDate": service_date.isoformat(), "page": 1, "pageSize": PAGE_SIZE},
         )
-        wanted = plain(specialty_name) if specialty_name else None
+        wanted = {plain(name) for name in specialty_names or []}
         options = []
         for item in page.get("items", []):
             if item.get("availableSlots", 0) <= 0:
                 continue
-            if wanted and plain(item.get("specialtyName") or "") != wanted:
+            if wanted and plain(item.get("specialtyName") or "") not in wanted:
                 continue
             options.append(
                 SlotOption(

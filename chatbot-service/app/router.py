@@ -7,7 +7,7 @@ Thứ tự kiểm cố định:
   4. Trả lời cho lượt trước: "chọn 2" với danh sách vừa hiện; "đồng ý"/"thôi" khi có thẻ chờ (không thực thi gì, BOT-05).
      Cụm từ của intent (bảng intents). Tìm lịch thì trích luôn ngày và tên khoa trong câu; đổi/hủy thì trích mã lịch và ngày.
   5. Nhắc tên khoa ("khám da liễu", hoặc bấm chọn khoa vừa được gợi ý) — tìm lịch khoa đó.
-  6. Mô tả triệu chứng — gợi ý chuyên khoa.
+  6. Mô tả triệu chứng — gợi ý chuyên khoa. Câu vừa mô tả vừa đòi đặt lịch là tìm lịch, chỉ ở các khoa bảng gợi ý (specialty_codes).
   7. Đang chờ trả lời của lượt trước: ngày cho tìm lịch, ngày hoặc mã lịch cho đổi/hủy, mô tả cho gợi ý chuyên khoa.
   8. Còn lại là câu tự do, cần model.
 Nút gợi ý (suggestion) đi thẳng tới intent, không qua các bước trên.
@@ -22,7 +22,7 @@ from typing import Literal
 from app.config_tables import Tables
 from app.schemas import ChatState, Intent, Suggestion
 from app.slots import match_specialty_name, parse_change, parse_date, parse_pick
-from app.textnorm import Message, plain
+from app.textnorm import Message, Phrase, plain
 
 Route = Literal["SHORTCUT", "MODEL"]
 ACTION_INTENT: dict[str, Intent] = {"Book": "BOOK", "Reschedule": "RESCHEDULE", "Cancel": "CANCEL"}
@@ -36,7 +36,8 @@ class Routed:
     specialty_codes: list[str] = field(default_factory=list)
     # SUGGEST_SPECIALTY: True khi có mô tả để tra bảng; False khi chỉ bấm nút/hỏi "khám khoa nào" mà chưa mô tả.
     has_symptoms: bool = False
-    # SEARCH_SLOTS: slot đã có sau lượt này (gộp với slot của lượt trước): service_date (ISO), specialty_code.
+    # SEARCH_SLOTS: slot đã có sau lượt này (gộp với slot của lượt trước): service_date (ISO), specialty_code (bệnh nhân nói tên khoa)
+    # hoặc specialty_codes (khoa bảng gợi ý theo triệu chứng).
     # CANCEL, RESCHEDULE: xem parse_change. Mọi intent có thẻ: pick (số thứ tự vừa chọn) hoặc reply ("confirm" | "decline").
     slots: dict = field(default_factory=dict)
 
@@ -69,7 +70,9 @@ def route(tables: Tables, state: ChatState, text: str | None, suggestion: Sugges
 
     collecting = state.get("stage") == "COLLECTING"
     # Đang hỏi dở để tìm lịch: giữ slot đã có (ví dụ đã có khoa, giờ bổ sung ngày).
-    previous = (state.get("slots") or {}) if collecting and state.get("intent") == "SEARCH_SLOTS" else {}
+    asked_date = collecting and state.get("intent") == "SEARCH_SLOTS"
+    previous = (state.get("slots") or {}) if asked_date else _carried_specialty(state)
+    has_date = parse_date(text, today) is not None
 
     codes = match_specialties(tables, message)
     for intent, phrases in tables.intents:
@@ -91,10 +94,10 @@ def route(tables: Tables, state: ChatState, text: str | None, suggestion: Sugges
 
     if match_specialty_name(tables, text):
         return Routed("SHORTCUT", "SEARCH_SLOTS", slots=_search_slots(tables, text, today, previous))
-    if codes:
+    if codes and not (asked_date and has_date):  # vừa hỏi ngày: "ngày mai, mình đau bụng" là trả lời ngày
         return Routed("SHORTCUT", "SUGGEST_SPECIALTY", codes, has_symptoms=True)
 
-    if collecting and state.get("intent") == "SEARCH_SLOTS" and parse_date(text, today):
+    if (asked_date or previous) and has_date:
         return Routed("SHORTCUT", "SEARCH_SLOTS", slots=_search_slots(tables, text, today, previous))
     # Lượt trước chatbot hỏi mô tả triệu chứng: câu này là câu trả lời, kể cả khi không khớp bảng (hiện danh sách để tự chọn).
     if collecting and state.get("intent") == "SUGGEST_SPECIALTY":
@@ -102,28 +105,37 @@ def route(tables: Tables, state: ChatState, text: str | None, suggestion: Sugges
     return Routed("MODEL")
 
 
-def match_specialties(tables: Tables, message: Message) -> list[str]:
-    """Chuyên khoa có điểm > 0, điểm cao trước; hòa điểm giữ thứ tự trong bảng. Từ khóa triệu chứng 2 điểm, vị trí 1 điểm."""
+def match_specialties(tables: Tables, message: Message, strict: bool = False) -> list[str]:
+    """Chuyên khoa có điểm > 0, điểm cao trước; hòa điểm giữ thứ tự trong bảng. Từ khóa triệu chứng 2 điểm, vị trí 1 điểm.
+
+    strict: câu gõ không dấu thì bỏ từ khóa một chữ, vì "da", "ho", "tai" còn là "đã", "hộ", "tại" ("dat lich ho toi").
+    """
+    def hit(phrase: Phrase) -> bool:
+        return message.matches(phrase) and (not strict or message.accent_mode or " " in phrase.plain)
+
     scored: list[tuple[int, int, str]] = []
     for order, (code, keywords, body_parts) in enumerate(tables.hints):
-        score = 2 * sum(message.matches(p) for p in keywords) + sum(message.matches(p) for p in body_parts)
+        score = 2 * sum(hit(p) for p in keywords) + sum(hit(p) for p in body_parts)
         if score > 0:
             scored.append((-score, order, code))
     return [code for _, _, code in sorted(scored)][: tables.specialties.max_suggestions]
 
 
 def _search_slots(tables: Tables, text: str, today: date, previous: dict) -> dict:
-    slots = {k: v for k, v in previous.items() if k in ("service_date", "specialty_code")}
+    slots = {k: v for k, v in previous.items() if k in ("service_date", "specialty_code", "specialty_codes")}
     if (service_date := parse_date(text, today)) is not None:
         slots["service_date"] = service_date.isoformat()
     if (code := match_specialty_name(tables, text)) is not None:
         slots["specialty_code"] = code
+        slots.pop("specialty_codes", None)  # tên khoa bệnh nhân nói thắng gợi ý theo triệu chứng
+    elif "specialty_code" not in slots and (codes := match_specialties(tables, Message.of(text), strict=True)):
+        slots["specialty_codes"] = codes
     return slots
 
 
 def _carried_specialty(state: ChatState) -> dict:
-    """Bấm "Tìm lịch" ngay sau khi được gợi ý đúng một khoa: dùng luôn khoa đó."""
+    """Tìm lịch ngay sau khi được gợi ý khoa: dùng luôn các khoa đó."""
     codes = (state.get("slots") or {}).get("specialty_codes") or []
-    if state.get("intent") == "SUGGEST_SPECIALTY" and len(codes) == 1:
-        return {"specialty_code": codes[0]}
+    if state.get("intent") == "SUGGEST_SPECIALTY" and codes:
+        return {"specialty_codes": codes}
     return {}

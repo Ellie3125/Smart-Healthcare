@@ -61,6 +61,7 @@ templates:
     Bạn mô tả giúp mình triệu chứng hoặc vị trí khó chịu (ví dụ: đau bụng trên mấy hôm nay), mình sẽ gợi ý chuyên khoa tham khảo.
   specialty_match: "Theo mô tả của bạn, bạn có thể tham khảo: {names}."
   specialty_fallback: "Mình chưa xác định được chuyên khoa phù hợp từ mô tả. Bạn có thể chọn một trong các chuyên khoa sau:"
+  search_other_specialty: "Muốn xem khoa khác, bạn gõ tên khoa hoặc bấm “Tìm lịch khám”."
   out_of_scope_free: >-
     Mình chỉ hỗ trợ việc lịch khám: tìm lịch, xem lịch đã hẹn, xem vé, xem phí khám, đặt, đổi hoặc hủy lịch và gợi ý
     chuyên khoa, nên chưa giúp được yêu cầu này.

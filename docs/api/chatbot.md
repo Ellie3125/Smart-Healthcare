@@ -182,7 +182,7 @@ Công cụ không có: xác nhận thẻ, giữ chỗ trực tiếp, tạo thanh
 
 ### 6.1 Luồng
 
-Bộ định tuyến Python chạy trước model (BOT-11, Giải pháp §11.3.5). Nút gợi ý hoặc câu khớp mẫu trong bảng cấu hình → intent + slot → công cụ → câu mẫu, không gọi model. Câu tự do → model, chỉ với nhóm công cụ liên quan. Kiểm `red_flags` của gợi ý chuyên khoa chạy trước mọi đường (BOT-12).
+Bộ định tuyến Python chạy trước model (BOT-11, Giải pháp §11.3.5). Nút gợi ý hoặc câu khớp mẫu trong bảng cấu hình → intent + slot → công cụ → câu mẫu, không gọi model. Câu tự do → model, chỉ với nhóm công cụ liên quan. Kiểm `red_flags` của gợi ý chuyên khoa chạy trước mọi đường (BOT-12). Câu vừa mô tả triệu chứng vừa đòi đặt lịch ("tôi bị đau bụng, đặt lịch giúp tôi") là SEARCH_SLOTS, chỉ liệt kê bác sĩ của 1–2 khoa trong bảng gợi ý, kèm câu "chỉ tham khảo"; bệnh nhân nói tên khoa thì theo tên khoa.
 
 ### 6.2 Mã nút gợi ý (`suggestion`)
 
