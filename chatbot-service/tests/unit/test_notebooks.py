@@ -61,6 +61,13 @@ def test_notebook_compiles_and_has_no_saved_output(path):
     assert all(not c.get("outputs") and c.get("execution_count") is None for c in notebook["cells"])
 
 
+def test_demo_reads_the_folder_and_files_that_finetuning_writes():
+    assert run(DEMO, "config")["THU_MUC"] == run(FINETUNE, "config")["THU_MUC"]
+    written = cells(FINETUNE)["save-weights"]
+    for name in ("model.gguf", "Modelfile", "khuon_mau.json", "thong_tin.json"):
+        assert f'Path(THU_MUC, "{name}")' in written and f'"{name}"' in cells(DEMO)["weights"]
+
+
 def test_training_context_is_what_the_chatbot_sends(finetune):
     assert finetune["SYSTEM_PROMPT"] == SYSTEM_PROMPT
     assert finetune["TOOLS"] == tools_sent_to_ollama()
