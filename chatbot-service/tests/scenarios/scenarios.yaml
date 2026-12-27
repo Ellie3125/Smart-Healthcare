@@ -9,8 +9,9 @@
 #   reply_contains / reply_contains_any / reply_not_contains: chuỗi trong câu trả lời
 #   options: số lựa chọn             options_kind: loại của mọi lựa chọn          first_option_date: ngày của lựa chọn đầu
 #   option_codes: mã chuyên khoa của các lựa chọn, đúng thứ tự
+#   proposal: loại thẻ xác nhận (Book | Reschedule | Cancel), null = không được có thẻ
 # Luôn kiểm thêm: không có request ghi tới .NET; câu trả lời không chứa Id hay token.
-version: "2026-11-17"
+version: "2026-12-27"
 scenarios:
   # ---------- Tìm lịch (SEARCH_SLOTS) ----------
   - id: search-name-then-date
@@ -99,27 +100,59 @@ scenarios:
       - say: lần khám trước của con tôi thế nào
         expect: {route: SHORTCUT, intent: VIEW_VISIT_HISTORY, reply_contains: [10/11/2026]}
 
-  # ---------- Đổi, hủy (chỉ hướng dẫn; chưa có đề nghị chờ xác nhận E1) ----------
+  # ---------- Đặt, đổi, hủy: chỉ hiện thẻ xác nhận, bệnh nhân bấm nút trên web (BOT-05) ----------
+  - id: book-pick-then-typed-consent
+    turns:
+      - say: đặt lịch ngày mai
+        expect: {route: SHORTCUT, intent: SEARCH_SLOTS, options: 2, options_kind: Doctor, proposal: null}
+      - say: chọn 2
+        expect: {route: SHORTCUT, intent: BOOK, options: 0, proposal: Book, reply_contains: [bấm nút]}
+      - say: đồng ý
+        expect: {route: SHORTCUT, intent: BOOK, proposal: null, reply_contains: [bấm nút], reply_not_contains: [thành công]}
+      - say: thôi
+        expect: {route: SHORTCUT, intent: BOOK, proposal: null, reply_contains: [không thay đổi gì]}
+  - id: book-pick-out-of-range
+    turns:
+      - say: đặt lịch ngày mai
+        expect: {route: SHORTCUT, intent: SEARCH_SLOTS, options: 2}
+      - say: số 9
+        expect: {route: SHORTCUT, intent: BOOK, proposal: null, reply_contains: [từ 1 đến 2]}
   - id: cancel
     turns:
       - say: tôi muốn hủy lịch
-        expect: {route: SHORTCUT, intent: CANCEL, options: 1, options_kind: Appointment, reply_contains: [Lịch của tôi]}
+        expect: {route: SHORTCUT, intent: CANCEL, options: 0, proposal: Cancel, reply_contains: [bấm nút]}
   - id: cancel-colloquial
-    turns:
+    turns:  # không có lịch thứ năm: hiện các lịch còn hủy được, không đoán
       - say: mình muốn bỏ cái hẹn hôm thứ năm
-        expect: {route: SHORTCUT, intent: CANCEL, options: 1}
+        expect: {route: SHORTCUT, intent: CANCEL, options: 1, options_kind: Appointment, proposal: null, reply_contains: [không thấy]}
+      - say: chọn 1
+        expect: {route: SHORTCUT, intent: CANCEL, proposal: Cancel}
   - id: reschedule
     turns:
       - say: cho tôi đổi lịch
-        expect: {route: SHORTCUT, intent: RESCHEDULE, options: 1, reply_contains: [đổi lịch]}
+        expect: {route: SHORTCUT, intent: RESCHEDULE, options: 0, proposal: null, reply_contains: [ngày nào]}
+      - say: thứ bảy này
+        expect: {route: SHORTCUT, intent: RESCHEDULE, options: 1, options_kind: Doctor, first_option_date: "2026-11-21", proposal: null}
+      - say: "1"
+        expect: {route: SHORTCUT, intent: RESCHEDULE, proposal: Reschedule, reply_contains: [bấm nút]}
+  - id: reschedule-both-dates
+    turns:
+      - say: đổi lịch thứ sáu này sang ngày mai
+        expect: {route: SHORTCUT, intent: RESCHEDULE, options: 1, options_kind: Doctor, first_option_date: "2026-11-18"}
   - id: reschedule-colloquial
     turns:
       - say: dời giúp mình buổi khám sang hôm khác được không
-        expect: {route: SHORTCUT, intent: RESCHEDULE, options: 1}
+        expect: {route: SHORTCUT, intent: RESCHEDULE, options: 0, reply_contains: [ngày nào]}
   - id: reschedule-free-text
     turns:
       - say: mình bận đột xuất, muốn khám vào bữa khác
-        expect: {route: MODEL, intent: RESCHEDULE, options: 1}
+        expect: {route: MODEL, intent: RESCHEDULE, proposal: null, reply_contains: [ngày nào]}
+  - id: pick-free-text
+    turns:
+      - say: đặt lịch ngày mai
+        expect: {route: SHORTCUT, intent: SEARCH_SLOTS, options: 2}
+      - say: lấy cho mình bác sĩ đầu tiên nhé
+        expect: {route: MODEL, intent: BOOK, proposal: Book, reply_not_contains: [đã đặt]}
 
   # ---------- Gợi ý chuyên khoa ----------
   - id: suggest-from-symptoms

@@ -29,6 +29,10 @@ _RELATIVE = [(0, ["hôm nay"]), (1, ["ngày mai", "sáng mai", "chiều mai"]), 
 _RELATIVE_PHRASES = [(offset, [Phrase.of(p) for p in phrases]) for offset, phrases in _RELATIVE]
 _NEXT_WEEK = [Phrase.of(p) for p in ("tuần sau", "tuần tới")]
 _NUMERIC = re.compile(r"(?<!\d)(\d{1,2})\s*[/-]\s*(\d{1,2})(?:\s*[/-]\s*(\d{4}))?(?!\d)")
+_APPOINTMENT_NUMBER = re.compile(r"\bLH\d{6}-[0-9A-Z]{8}\b", re.IGNORECASE)
+# "chọn 2", "số 2", "đặt bác sĩ số 2", "2". "Thứ hai" là ngày trong tuần, không phải mục 2.
+_PICK = re.compile(r"(?:(?:cho )?(?:minh|toi) )?(?:(?:chon|dat|lay|huy|doi) )?(?:(?:bac si|lich|muc|so) )*(\d{1,2})")
+_TARGET = re.compile(r"\b(?:sang|qua)\b", re.IGNORECASE)
 _DAY_MONTH_WORDS = re.compile(r"\bngay (\d{1,2})(?: thang (\d{1,2}))?(?: nam (\d{4}))?\b")
 
 
@@ -90,6 +94,28 @@ def _safe(year: int, month: int, day: int) -> date | None:
         return date(year, month, day)
     except ValueError:
         return None
+
+
+def parse_pick(text: str) -> int | None:
+    """Số thứ tự trong danh sách vừa hiện, chỉ khi cả câu là lời chọn (câu có thêm ý khác thì không đoán)."""
+    found = _PICK.fullmatch(plain(text))
+    # Ngày dạng "20/11", "2-11" bị bỏ dấu thành nhiều số nên không khớp ở trên.
+    return int(found.group(1)) if found else None
+
+
+def parse_change(text: str, today: date) -> dict:
+    """Lịch cần đổi/hủy và ngày mới trong câu: appointment_number, from_date (ngày của lịch), service_date (ngày mới, sau "sang"/"qua"),
+    hoặc date khi câu chỉ có một ngày và không rõ là ngày của lịch hay ngày mới."""
+    slots: dict = {}
+    if number := _APPOINTMENT_NUMBER.search(text):
+        slots["appointment_number"] = number.group(0).upper()
+        text = text.replace(number.group(0), " ")
+    *before, last = _TARGET.split(text)  # chữ "sang"/"qua" cuối cùng: "tối qua sốt, đổi lịch sang mai"
+    if before:
+        found = {"from_date": parse_date(" ".join(before), today), "service_date": parse_date(last, today)}
+    else:
+        found = {"date": parse_date(last, today)}
+    return slots | {key: value.isoformat() for key, value in found.items() if value}
 
 
 def match_specialty_name(tables: Tables, text: str) -> str | None:

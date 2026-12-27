@@ -5,7 +5,7 @@ Chatbot trên web bệnh nhân, giúp bệnh nhân và người đại diện th
 ## Chatbot làm được
 
 - Tìm bác sĩ và lịch khám còn trống theo cấp bậc, chuyên khoa, ngày; cho biết phí khám.
-- Đặt, đổi, hủy lịch khám. Mọi thao tác thay đổi đều hiện đề nghị để bệnh nhân bấm xác nhận rồi mới thực hiện.
+- Đặt, đổi, hủy lịch khám. Mọi thao tác thay đổi đều hiện thẻ xác nhận; web chỉ gọi API khi bệnh nhân bấm nút trên thẻ.
 - Xem lịch của tôi, tra vé, mã lịch hẹn, số thứ tự khám.
 - Xem trạng thái thanh toán phí khám.
 - Gợi ý chuyên khoa tham khảo từ mô tả triệu chứng của bệnh nhân; nếu có dấu hiệu nguy hiểm thì khuyên đi cấp cứu ngay.

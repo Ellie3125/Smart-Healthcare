@@ -1,6 +1,6 @@
 """Công cụ model được phép gọi (contract §5; Giải pháp §11.5). Whitelist: đúng các hàm build_tools trả về.
 
-Mỗi công cụ bọc đúng hàm của đường tắt (app/intents.py) nên định dạng, lọc hồ sơ, xử lý lỗi và quy tắc "không gọi API đổi/hủy"
+Mỗi công cụ bọc đúng hàm của đường tắt (app/intents.py) nên định dạng, lọc hồ sơ, xử lý lỗi và quy tắc "chỉ trả thẻ xác nhận, không gọi API ghi"
 giữ nguyên. Danh tính lấy từ runtime.context (ChatContext do .NET truyền), không có tham số Id cho model điền (BOT-03).
 Model nhận câu trả lời rút gọn không có Id; lựa chọn bấm được (có Id) ghi vào context.turn để trả thẳng cho web bệnh nhân.
 Không có công cụ thay đổi dữ liệu; không có công cụ HTTP/SQL tùy ý.
@@ -15,9 +15,9 @@ from langchain.tools import ToolRuntime, tool
 from app.backend import SessionExpired
 from app.config_tables import Tables
 from app.intents import ToolIntentHandler
-from app.router import Routed
+from app.router import ACTION_INTENT, Routed
 from app.schemas import ChatContext
-from app.slots import match_specialty_name, parse_date, today_vietnam
+from app.slots import match_specialty_name, parse_change, parse_date, today_vietnam
 
 SESSION_EXPIRED_NOTE = "Phiên đăng nhập của bệnh nhân đã hết hạn. Dừng lại, không gọi thêm công cụ."
 
@@ -30,7 +30,7 @@ def build_tools(tables: Tables, handler: ToolIntentHandler) -> list:
         turn = ctx.turn
         today = turn.today or today_vietnam()
         try:
-            response, state = await handler.handle(Routed("SHORTCUT", intent, slots=slots or {}), ctx, {}, today)
+            response, state = await handler.handle(Routed("SHORTCUT", intent, slots=slots or {}), ctx, turn.previous, today)
         except SessionExpired:
             turn.session_expired = True
             return SESSION_EXPIRED_NOTE
@@ -39,7 +39,11 @@ def build_tools(tables: Tables, handler: ToolIntentHandler) -> list:
         turn.replies.append(f"{note} {response.reply}".strip())
         # Ví dụ hỏi ngày (COLLECTING): lượt sau bệnh nhân trả lời ngày thì đường tắt nối tiếp được.
         turn.state = state
+        turn.proposal = response.proposal
         lines = [response.reply]
+        if response.proposal:
+            lines.append("Đã hiện thẻ xác nhận, CHƯA thực hiện, chờ bệnh nhân bấm nút trên thẻ:")
+            lines.extend(response.facts)
         if response.options:
             lines.append(f"Đã hiện {len(response.options)} lựa chọn cho bệnh nhân bấm. Dữ kiện từng dòng:")
             lines.extend(response.facts or [f"- {o.label}" for o in response.options])
@@ -90,12 +94,35 @@ def build_tools(tables: Tables, handler: ToolIntentHandler) -> list:
         return await run(runtime.context, "VIEW_VISIT_HISTORY")
 
     @tool(return_direct=True)
-    async def guide_change(action: Literal["cancel", "reschedule"], runtime: ToolRuntime[ChatContext]) -> str:
-        """Hướng dẫn hủy hoặc đổi lịch và liệt kê các lịch còn hủy/đổi được. Không tự hủy hay đổi lịch.
+    async def change_appointment(action: Literal["cancel", "reschedule"], runtime: ToolRuntime[ChatContext],
+                                 appointment_date_text: str | None = None, new_date_text: str | None = None) -> str:
+        """Chuẩn bị thẻ hủy hoặc đổi lịch hẹn để bệnh nhân tự bấm xác nhận. Không tự hủy hay đổi lịch.
 
         Args:
             action: "cancel" để hủy lịch, "reschedule" để đổi lịch.
+            appointment_date_text: ngày hoặc mã của lịch đang có, đúng như bệnh nhân nói; bỏ trống nếu không nói.
+            new_date_text: chỉ khi đổi lịch, ngày muốn đổi sang, đúng như bệnh nhân nói; bỏ trống nếu không nói.
         """
-        return await run(runtime.context, "CANCEL" if action == "cancel" else "RESCHEDULE")
+        ctx = runtime.context
+        today = ctx.turn.today or today_vietnam()
+        slots = parse_change(appointment_date_text or "", today)
+        if "date" in slots:
+            slots["from_date"] = slots.pop("date")
+        if new_date_text and (new_date := parse_date(new_date_text, today)):
+            slots["service_date"] = new_date.isoformat()
+        return await run(ctx, "CANCEL" if action == "cancel" else "RESCHEDULE", slots)
 
-    return [search_doctors, list_my_appointments, get_tickets, get_exam_payments, get_visit_history, guide_change]
+    @tool(return_direct=True)
+    async def choose_option(number: int, runtime: ToolRuntime[ChatContext]) -> str:
+        """Bệnh nhân chọn một dòng trong danh sách vừa hiện (bác sĩ để đặt, lịch để hủy hoặc đổi): hiện thẻ xác nhận của dòng đó.
+
+        Args:
+            number: số thứ tự của dòng trong danh sách, bắt đầu từ 1.
+        """
+        ctx = runtime.context
+        choices = ctx.turn.previous.get("choices")
+        if not choices:
+            return await run(ctx, "SEARCH_SLOTS", note="Mình chưa có danh sách nào để chọn.")
+        return await run(ctx, ACTION_INTENT[choices[0]["action"]], {"pick": number})
+
+    return [search_doctors, list_my_appointments, get_tickets, get_exam_payments, get_visit_history, change_appointment, choose_option]

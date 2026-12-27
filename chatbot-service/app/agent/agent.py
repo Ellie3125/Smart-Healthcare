@@ -41,7 +41,7 @@ class AgentChatState(AgentState):
     stage: NotRequired[Stage]
     slots: NotRequired[dict]
     missing_slots: NotRequired[list[str]]
-    proposal_id: NotRequired[str]
+    choices: NotRequired[list[dict]]
 
 
 class LangChainAgent:
@@ -62,6 +62,7 @@ class LangChainAgent:
         )
 
     async def run(self, context: ChatContext, state: ChatState, text: str) -> tuple[TurnResponse, ChatState]:
+        context.turn.previous = state
         try:
             result = await asyncio.wait_for(
                 self._graph.ainvoke(
@@ -90,9 +91,10 @@ class LangChainAgent:
         reply = "\n".join(turn.replies) or free_text or self._fallback
         intent = turn.intents[-1] if turn.intents else None
         suggestions = [] if turn.replies else ["SEARCH_SLOTS", "VIEW_APPOINTMENTS", "SUGGEST_SPECIALTY"]
-        response = TurnResponse(reply=reply, intent=intent, options=turn.options[:MAX_OPTIONS],
+        response = TurnResponse(reply=reply, intent=intent, options=turn.options[:MAX_OPTIONS], proposal=turn.proposal,
                                 suggestions=suggestions if reply == self._fallback else [])
-        new_state: ChatState = turn.state or ({"intent": intent, "stage": "DONE"} if intent else {})
+        # Không gọi công cụ (hỏi thêm về danh sách vừa hiện): giữ State để "chọn 2" ở lượt sau vẫn hiểu được.
+        new_state: ChatState = turn.state or state
         return response, new_state
 
     async def forget(self, conversation_id: str) -> None:

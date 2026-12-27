@@ -891,7 +891,16 @@ class PatientApiMock {
             reply: 'Bạn có 1 lịch hẹn sắp tới:',
             suggestions: ['VIEW_TICKET', 'RESCHEDULE', 'CANCEL'],
             proposal: null,
-            options: [{ kind: 'Appointment', appointmentId: 'apt-2', serviceDate: this.store.tomorrow, label: 'SH-261112-008 – Nhi khoa' }],
+            options: [
+              {
+                kind: 'Appointment', appointmentId: 'apt-2', serviceDate: this.store.tomorrow, label: 'SH-261112-008 – Nhi khoa',
+                proposal: {
+                  action: 'Cancel', summary: 'Hủy lịch SH-261112-008.', doctorId: 'doc-4', serviceDate: this.store.tomorrow,
+                  fee: 150000, currency: 'VND', appointmentId: 'apt-2', appointmentNumber: 'SH-261112-008',
+                },
+              },
+              { kind: 'Appointment', appointmentId: 'apt-9', serviceDate: this.store.tomorrow, label: 'SH-261112-009 – đã check-in', proposal: null },
+            ],
             emergency: false,
           },
         };
@@ -901,7 +910,15 @@ class PatientApiMock {
           reply: 'Ngày mai còn 1 bác sĩ:',
           suggestions: ['SEARCH_SLOTS'],
           proposal: null,
-          options: [{ kind: 'Doctor', doctorId: 'doc-1', serviceDate: this.store.tomorrow, label: 'BS Trần Quốc Khánh – còn 5 suất' }],
+          options: [
+            {
+              kind: 'Doctor', doctorId: 'doc-1', serviceDate: this.store.tomorrow, label: 'BS Trần Quốc Khánh – còn 5 suất',
+              proposal: {
+                action: 'Book', summary: 'Đặt lịch khám BS Trần Quốc Khánh.', doctorId: 'doc-1', doctorName: 'BS Trần Quốc Khánh',
+                serviceDate: this.store.tomorrow, fee: 200000, currency: 'VND',
+              },
+            },
+          ],
           emergency: false,
         },
       };

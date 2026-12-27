@@ -65,7 +65,8 @@ class ChatState(TypedDict):
     stage: NotRequired[Stage]
     slots: NotRequired[dict]
     missing_slots: NotRequired[list[str]]
-    proposal_id: NotRequired[str]
+    # Danh sách vừa hiện, để hiểu "chọn 2" ở lượt kế tiếp. Có Id bác sĩ/lịch hẹn nên không đưa vào prompt (contract §5.2).
+    choices: NotRequired[list[dict]]
 
 
 @dataclass
@@ -77,7 +78,9 @@ class TurnScratch:
     options: list[TurnOption] = field(default_factory=list)
     intents: list[str] = field(default_factory=list)
     replies: list[str] = field(default_factory=list)  # câu trả lời theo mẫu của công cụ (return_direct)
+    previous: ChatState = field(default_factory=dict)  # State trước lượt này (danh sách vừa hiện)
     state: dict | None = None  # State do công cụ cuối cùng trả (ví dụ đang hỏi ngày)
+    proposal: Proposal | None = None
     session_expired: bool = False
 
 
@@ -123,6 +126,23 @@ class TurnRequest(_Camel):
         return self
 
 
+class Proposal(_Camel):
+    """Thẻ xác nhận (contract §4): dựng từ dữ liệu .NET, không trường nào do model điền. Chatbot không thực thi; web gọi API .NET khi
+    bệnh nhân bấm nút (BOT-05). doctor_id, service_date là nơi sẽ khám; với Cancel là của lịch bị hủy."""
+
+    action: Literal["Book", "Reschedule", "Cancel"]
+    summary: str
+    doctor_id: UUID
+    doctor_name: str | None = None
+    doctor_rank_name: str | None = None
+    specialty_name: str | None = None
+    service_date: date
+    fee: int
+    currency: str
+    appointment_id: UUID | None = None
+    appointment_number: str | None = None
+
+
 class TurnOption(_Camel):
     """Lựa chọn bấm được trên khung chat (bác sĩ, lịch hẹn, chuyên khoa). Số suất chỉ để tham khảo."""
 
@@ -132,13 +152,14 @@ class TurnOption(_Camel):
     doctor_id: UUID | None = None
     service_date: date | None = None
     appointment_id: UUID | None = None
+    proposal: Proposal | None = None
 
 
 class TurnResponse(_Camel):
     reply: str
     intent: Intent | None = None
     suggestions: list[Suggestion] = []
-    proposal: dict | None = None
+    proposal: Proposal | None = None
     options: list[TurnOption] = []
     # Dấu hiệu cấp cứu (BOT-12): web hiện nút gọi 115, không hiện nút đặt lịch. .NET bỏ intent nhưng giữ trường này.
     emergency: bool = False

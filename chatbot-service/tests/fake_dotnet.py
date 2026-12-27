@@ -48,10 +48,14 @@ class FakeDotnet:
     """Ghi lại request; trả lời theo đường dẫn. fail = {path: status} để giả lỗi."""
 
     def __init__(self, fail: dict[str, int] | None = None,
-                 model_handler: Callable[[httpx.Request], httpx.Response] = _model_offline) -> None:
+                 model_handler: Callable[[httpx.Request], httpx.Response] = _model_offline,
+                 more_appointments: list[dict] | None = None) -> None:
         self.requests: list[httpx.Request] = []
         self.fail = fail or {}
         self.model_handler = model_handler
+        self.more_appointments = more_appointments or []
+        self.only_other_profile = False  # True: hồ sơ của cuộc trò chuyện không có lịch hẹn
+        self.doctor_ids = [str(uuid.uuid4()) for _ in range(3)]
 
     @property
     def writes(self) -> list[httpx.Request]:
@@ -70,24 +74,28 @@ class FakeDotnet:
             return httpx.Response(200, json={
                 "serviceDate": request.url.params["serviceDate"], "page": 1, "pageSize": 50, "hasMore": False,
                 "items": [
-                    {"doctorId": str(uuid.uuid4()), "fullName": "BS Trần Thị Da", "doctorRankId": str(uuid.uuid4()),
+                    {"doctorId": self.doctor_ids[0], "fullName": "BS Trần Thị Da", "doctorRankId": str(uuid.uuid4()),
                      "specialtyId": str(uuid.uuid4()), "availableSlots": 12, "examFee": 150000, "currency": "VND",
                      "totalSlots": 30, "doctorRankName": "Bác sĩ Chuyên khoa I", "specialtyName": "Khoa Da liễu"},
-                    {"doctorId": str(uuid.uuid4()), "fullName": "BS Lê Văn Tim", "doctorRankId": str(uuid.uuid4()),
+                    {"doctorId": self.doctor_ids[1], "fullName": "BS Lê Văn Tim", "doctorRankId": str(uuid.uuid4()),
                      "specialtyId": str(uuid.uuid4()), "availableSlots": 3, "examFee": 300000, "currency": "VND",
                      "totalSlots": 30, "doctorRankName": "Bác sĩ Chuyên khoa II", "specialtyName": "Khoa Tim mạch"},
-                    {"doctorId": str(uuid.uuid4()), "fullName": "BS Hết Suất", "doctorRankId": str(uuid.uuid4()),
+                    {"doctorId": self.doctor_ids[2], "fullName": "BS Hết Suất", "doctorRankId": str(uuid.uuid4()),
                      "specialtyId": str(uuid.uuid4()), "availableSlots": 0, "examFee": 150000, "currency": "VND",
                      "totalSlots": 30, "doctorRankName": "Bác sĩ", "specialtyName": "Khoa Da liễu"},
                 ],
             })
         if path == "/api/scheduling/patient/appointments":
+            if self.only_other_profile:
+                return httpx.Response(200, json={"page": 1, "pageSize": 50, "hasMore": False,
+                                                 "items": [appointment(OTHER_PATIENT, "LH261119-BBBB0001", "2026-11-19")]})
             return httpx.Response(200, json={"page": 1, "pageSize": 50, "hasMore": False, "items": [
                 appointment(PATIENT, "LH261120-AAAA0001", "2026-11-20"),
                 appointment(PATIENT, "LH261118-AAAA0002", "2026-11-18", status="CheckedIn"),
                 appointment(PATIENT, "LH261101-AAAA0003", "2026-11-01", status="Completed"),
                 appointment(PATIENT, "LH261125-AAAA0004", "2026-11-25", status="Cancelled"),
                 appointment(OTHER_PATIENT, "LH261119-BBBB0001", "2026-11-19"),  # hồ sơ khác của cùng tài khoản
+                *self.more_appointments,
             ]})
         if path == "/api/scheduling/patient/booking-attempts/recoverable":
             return httpx.Response(200, json=[
