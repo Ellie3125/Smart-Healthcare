@@ -46,6 +46,26 @@ scenarios:
         expect: {route: SHORTCUT, intent: SEARCH_SLOTS, reply_contains: [Khoa Da liễu], options: 0}
       - say: 20/11
         expect: {route: SHORTCUT, intent: SEARCH_SLOTS, options: 1, first_option_date: "2026-11-20"}
+  - id: symptom-and-booking-lists-only-the-hinted-specialty
+    turns:
+      - say: tôi bị ngứa da, đặt lịch khám hộ tôi
+        expect: {route: SHORTCUT, intent: SEARCH_SLOTS, reply_contains: [Khoa Da liễu, không phải chẩn đoán, ngày nào], options: 0}
+      - say: ngày mai
+        expect: {route: SHORTCUT, intent: SEARCH_SLOTS, options: 1, options_kind: Doctor, reply_contains: [Khoa Da liễu], first_option_date: "2026-11-18"}
+      - suggestion: SEARCH_SLOTS
+        expect: {route: SHORTCUT, intent: SEARCH_SLOTS, reply_not_contains: [Khoa Da liễu], options: 0}
+      - say: ngày mai
+        expect: {route: SHORTCUT, intent: SEARCH_SLOTS, options: 2, options_kind: Doctor}
+  - id: symptom-without-doctor-does-not-list-others
+    turns:
+      - say: tôi bị đau bụng, đặt lịch ngày mai
+        expect: {route: SHORTCUT, intent: SEARCH_SLOTS, reply_contains: [Khoa Tiêu hóa, không còn bác sĩ], options: 0}
+  - id: date-right-after-specialty-suggestion
+    turns:
+      - say: tôi bị ngứa da mấy hôm nay
+        expect: {route: SHORTCUT, intent: SUGGEST_SPECIALTY, option_codes: [DA_LIEU]}
+      - say: ngày mai
+        expect: {route: SHORTCUT, intent: SEARCH_SLOTS, options: 1, reply_contains: [Khoa Da liễu]}
   - id: search-free-text
     turns:
       - say: có bác sĩ nào rảnh vào thứ sáu này không nhỉ

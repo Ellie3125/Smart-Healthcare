@@ -37,7 +37,7 @@ class ToolIntentHandler:
                 return await self._pick(slots["pick"], ctx, state, today)
             match routed.intent:
                 case "SEARCH_SLOTS":
-                    return await self._search(slots, ctx, today)
+                    return await self._search(slots, ctx, state, today)
                 case "VIEW_APPOINTMENTS":
                     return await self._appointments(ctx, today)
                 case "VIEW_TICKET":
@@ -57,32 +57,34 @@ class ToolIntentHandler:
         except BackendError:
             return TurnResponse(reply=self._t.template("backend_unavailable"), intent=routed.intent), state
 
-    async def _search(self, slots: dict, ctx: ChatContext, today: date) -> tuple[TurnResponse, ChatState]:
-        specialty = self._t.specialty_by_code.get(slots.get("specialty_code", ""))
-        where = f" ở {specialty.name}" if specialty else ""
-        kept = {k: v for k, v in slots.items() if k == "specialty_code"}
+    async def _search(self, slots: dict, ctx: ChatContext, previous: ChatState, today: date) -> tuple[TurnResponse, ChatState]:
+        # Khoa bệnh nhân nói tên, hoặc các khoa bảng gợi ý theo triệu chứng (kèm câu "chỉ tham khảo", BOT-12).
+        hinted = "specialty_code" not in slots and bool(slots.get("specialty_codes"))
+        codes = slots["specialty_codes"] if hinted else [slots.get("specialty_code", "")]
+        names = [self._t.specialty_by_code[c].name for c in codes if c in self._t.specialty_by_code]
+        where = f" ở {' hoặc '.join(names)}" if names else ""
+        intro = f"{self._t.template('specialty_match', names=', '.join(names))} {self._t.specialties.disclaimer}\n"
+        if not hinted or (previous.get("slots") or {}).get("specialty_codes") == codes:  # lượt trước đã nói rồi
+            intro = ""
+        kept = {k: v for k, v in slots.items() if k in ("specialty_code", "specialty_codes")}
+        ask_again: ChatState = {"intent": "SEARCH_SLOTS", "stage": "COLLECTING", "slots": kept, "missing_slots": ["service_date"]}
         if "service_date" not in slots:
-            return (
-                TurnResponse(reply=self._t.template("ask_date", specialty=where), intent="SEARCH_SLOTS"),
-                {"intent": "SEARCH_SLOTS", "stage": "COLLECTING", "slots": kept, "missing_slots": ["service_date"]},
-            )
+            return TurnResponse(reply=intro + self._t.template("ask_date", specialty=where), intent="SEARCH_SLOTS"), ask_again
 
         service_date = date.fromisoformat(slots["service_date"])
         if service_date < today:
-            return (
-                TurnResponse(reply=self._t.template("past_date", date=format_date(service_date)), intent="SEARCH_SLOTS"),
-                {"intent": "SEARCH_SLOTS", "stage": "COLLECTING", "slots": kept, "missing_slots": ["service_date"]},
-            )
+            return TurnResponse(reply=self._t.template("past_date", date=format_date(service_date)), intent="SEARCH_SLOTS"), ask_again
 
-        doctors = (await self._tools.search_doctors(ctx, service_date, specialty.name if specialty else None))[:MAX_OPTIONS]
+        doctors = (await self._tools.search_doctors(ctx, service_date, names))[:MAX_OPTIONS]
         values = {"date": format_date(service_date), "specialty": where}
-        state: ChatState = {"intent": "SEARCH_SLOTS", "stage": "DONE", "slots": slots}
+        if hinted:
+            intro += self._t.template("search_other_specialty") + "\n"
         if not doctors:
-            return TurnResponse(reply=self._t.template("slots_none", **values), intent="SEARCH_SLOTS"), state
+            return TurnResponse(reply=intro + self._t.template("slots_none", **values), intent="SEARCH_SLOTS"), ask_again
         options = [_doctor_option(d, _doctor_card(d)) for d in doctors]
-        state["choices"] = _choices(options)
+        state: ChatState = {"intent": "SEARCH_SLOTS", "stage": "DONE", "slots": slots, "choices": _choices(options)}
         return (
-            TurnResponse(reply=self._t.template("slots_found", **values), intent="SEARCH_SLOTS", options=options, facts=_doctor_facts(doctors)),
+            TurnResponse(reply=intro + self._t.template("slots_found", **values), intent="SEARCH_SLOTS", options=options, facts=_doctor_facts(doctors)),
             state,
         )
 

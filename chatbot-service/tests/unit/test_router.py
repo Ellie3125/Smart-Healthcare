@@ -117,3 +117,23 @@ def test_suggestion_button_bypasses_text_rules(tables):
     routed = route(tables, {}, None, "VIEW_TICKET", TODAY)
     assert (routed.route, routed.intent) == ("SHORTCUT", "VIEW_TICKET")
 
+
+
+@pytest.mark.parametrize(
+    ("text", "slots"),
+    [
+        ("tôi bị đau bụng đặt lịch khám hộ tôi", {"specialty_codes": ["TIEU_HOA"]}),
+        ("toi bi dau bung dat lich kham ho toi", {"specialty_codes": ["TIEU_HOA"]}),  # "ho" ở đây là "hộ", không phải ho
+        ("dat lich ho toi ngay mai", {"service_date": "2026-11-18"}),
+        ("đau bụng, đặt lịch khám da liễu", {"specialty_code": "DA_LIEU"}),  # nói tên khoa thì theo tên khoa
+    ],
+)
+def test_booking_sentence_keeps_the_symptom(tables, text, slots):
+    routed = r(tables, text)
+    assert (routed.intent, routed.slots) == ("SEARCH_SLOTS", slots)
+
+
+def test_symptom_given_together_with_the_requested_date(tables):
+    asking = {"intent": "SEARCH_SLOTS", "stage": "COLLECTING", "slots": {}}
+    routed = r(tables, "ngày mai, mình bị đau bụng", asking)
+    assert (routed.intent, routed.slots) == ("SEARCH_SLOTS", {"service_date": "2026-11-18", "specialty_codes": ["TIEU_HOA"]})
