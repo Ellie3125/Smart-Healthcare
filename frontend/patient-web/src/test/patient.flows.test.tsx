@@ -62,10 +62,27 @@ describe('Patient Web', () => {
     expect(await bookingApi.verifyVnpayReturn('pi-so-01')).toMatchObject({ state: 'Paid', amount: 150000 });
   });
 
-  it('P14: reschedule disables different-fee doctors', async () => {
+  it('P14: đổi lịch chỉ hiện bác sĩ cùng khoa, khác mức phí thì không chọn được', async () => {
+    const doctor = (doctorId: string, fullName: string, specialtyId: string, examFee: number) => ({
+      doctorId, fullName, specialtyId, specialtyName: specialtyId, examFee, doctorRankId: 'r', currency: 'VND', availableSlots: 5, totalSlots: 30,
+    });
+    patientApiMock.override('GET', '/api/scheduling/patient/doctors', (_url, _body, _params, query) => ({
+      data: {
+        serviceDate: query?.get('serviceDate'), page: 1, pageSize: 50, hasMore: false,
+        items: [
+          doctor('doc-4', 'BS Nhi Cũ', 'nhi', 150000),
+          doctor('doc-5', 'BS Nhi Phí Cao', 'nhi', 300000),
+          doctor('doc-1', 'BS Tim Cùng Phí', 'tim', 150000),
+        ],
+      },
+    }));
     renderWithProviders(<RescheduleAppointmentPage />, ['/appointments/apt-2/reschedule'], '/appointments/:id/reschedule');
-    expect(await screen.findByText(/BS\.CKI Trần Quốc Khánh/i)).toBeInTheDocument();
-    expect(screen.getAllByText(/Khác mức giá/i).length).toBeGreaterThan(0);
+    expect(await screen.findByText('BS Nhi Cũ')).toBeInTheDocument();
+    expect(screen.queryByText('BS Tim Cùng Phí')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Khác mức giá')).toHaveLength(1);
+    const [same, higher] = screen.getAllByRole('button', { name: 'Chọn bác sĩ này' });
+    expect(same).toBeEnabled();
+    expect(higher).toBeDisabled();
   });
 
   it('P15: cancel displays server refund preview', async () => {
@@ -325,6 +342,22 @@ describe('Patient Web', () => {
     await waitFor(() => expect(unreadTab()).toHaveTextContent('Chưa đọc1'));
     expect(allTab()).toHaveTextContent('Tất cả3');
     expect(markReadCalls).toBe(1);
+  });
+
+  it('CB-018: đánh dấu một thông báo thì chỉ nút của thông báo đó xoay', async () => {
+    const items = ['n-1', 'n-2'].map((id) => ({ id, title: `Tin ${id}`, body: '', category: 'System', status: 'Sent', createdAt: '2026-12-07T01:00:00Z' }));
+    patientApiMock.override('GET', '/api/notifications/patient/notifications', () => ({ data: { items, unreadCount: 2, hasMore: false } }));
+    let finish: (value: any) => void = () => undefined;
+    patientApiMock.override('POST', '/api/notifications/patient/notifications/:id/read', () => new Promise((resolve) => { finish = resolve; }) as any);
+
+    renderWithProviders(<NotificationsPage />, ['/notifications'], '/notifications');
+    await screen.findByText('Tin n-1');
+    const buttons = () => screen.getAllByRole('button', { name: /Đánh dấu đã đọc/i });
+    fireEvent.click(buttons()[0]);
+    await waitFor(() => expect(buttons()[0]).toBeDisabled());
+    expect(buttons()[1]).toBeEnabled();
+    finish({ status: 204, data: null });
+    await waitFor(() => expect(buttons()[0]).toBeEnabled());
   });
 
   it('UI-004: NotificationsPage loads unread tab independently when unread items lie outside newest 30 and supports pagination', async () => {

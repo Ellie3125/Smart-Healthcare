@@ -99,7 +99,7 @@ export const RescheduleAppointmentPage: React.FC = () => {
         ) : (
           <div className="space-y-4">
             <Banner tone="info">
-              Quy tắc đổi lịch: chỉ áp dụng cho bác sĩ/ngày khám có <strong>cùng mức phí</strong> (<MoneyText amount={apt.consultationFee} />) và trước 05:00 ngày khám cũ.
+              Quy tắc đổi lịch: chỉ áp dụng cho bác sĩ <strong>cùng khoa, cùng mức phí</strong> (<MoneyText amount={apt.consultationFee} />) và trước 05:00 ngày khám cũ. Muốn khám khoa khác hoặc bác sĩ khác mức phí, bạn hủy lịch này rồi đặt lịch mới.
             </Banner>
 
             <FormField label="Chọn ngày khám muốn chuyển sang" required>
@@ -117,6 +117,9 @@ export const RescheduleAppointmentPage: React.FC = () => {
               <Skeleton rows={3} />
             ) : (
               <div className="space-y-3">
+                {optionsQuery.data?.length === 0 ? (
+                  <p className="text-sm text-[#3e4941]">Ngày này không còn bác sĩ cùng khoa. Bạn chọn ngày khác giúp mình.</p>
+                ) : null}
                 {(optionsQuery.data ?? []).map((opt) => (
                   <div
                     key={opt.doctorId}

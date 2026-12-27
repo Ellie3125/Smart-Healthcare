@@ -67,6 +67,7 @@ export const ChatbotWorkspace: React.FC<{ compact?: boolean }> = ({ compact = fa
   const [generation, setGeneration] = useState(0);
   const [messages, setMessages] = useState<ChatMessage[]>(() => saved?.messages ?? [welcomeMessage()]);
   const shownConversationId = useRef(saved?.conversation.conversationId);
+  const keepMessages = useRef(false); // cuộc cũ hết hạn phía máy chủ: mở cuộc mới nhưng giữ nội dung đang hiện
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const statusQuery = useQuery({
@@ -97,7 +98,8 @@ export const ChatbotWorkspace: React.FC<{ compact?: boolean }> = ({ compact = fa
   useEffect(() => {
     if (!conversationId || conversationId === shownConversationId.current) return;
     shownConversationId.current = conversationId;
-    setMessages([welcomeMessage()]);
+    if (!keepMessages.current) setMessages([welcomeMessage()]);
+    keepMessages.current = false;
   }, [conversationId]);
 
   const conversation = conversationQuery.data;
@@ -154,6 +156,7 @@ export const ChatbotWorkspace: React.FC<{ compact?: boolean }> = ({ compact = fa
       }
       if (error.code === 'CONVERSATIONNOTFOUND') {
         pushToast('Cuộc trò chuyện đã hết hạn, đã mở cuộc mới. Bạn gửi lại giúp mình nhé.', 'info');
+        keepMessages.current = true;
         setGeneration((g) => g + 1);
         return;
       }

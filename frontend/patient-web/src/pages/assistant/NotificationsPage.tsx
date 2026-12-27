@@ -132,7 +132,7 @@ export const NotificationsPage: React.FC = () => {
                       size="sm"
                       variant="outline"
                       leftIcon={<CheckCheck className="h-4 w-4" />}
-                      loading={markReadMutation.isPending}
+                      loading={markReadMutation.isPending && markReadMutation.variables === item.id}
                       onClick={() => markReadMutation.mutate(item.id)}
                     >
                       Đánh dấu đã đọc

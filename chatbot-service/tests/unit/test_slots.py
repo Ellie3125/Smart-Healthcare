@@ -90,14 +90,14 @@ def test_red_flag_still_wins_during_search(tables):
 @pytest.mark.parametrize(
     ("today", "expected"),
     [
-        (date(2026, 12, 27), "ngày mai (28/12), thứ tư (30/12), 01/01"),  # chủ nhật, qua năm mới
-        (date(2026, 11, 17), "ngày mai (18/11), thứ sáu (20/11), 22/11"),
+        (date(2026, 12, 27), "ngày mai (28/12), ngày kia (29/12), thứ tư (30/12)"),  # chủ nhật
+        (date(2026, 12, 30), "ngày mai (31/12), ngày kia (01/01), thứ bảy (02/01)"),  # qua năm mới
     ],
 )
 def test_date_examples_follow_today_and_are_understood(today, expected):
     assert date_examples(today) == expected
-    assert [(parse_date(e, today) - today).days for e in expected.split(", ")] == [1, 3, 5]
+    assert [(parse_date(e, today) - today).days for e in expected.split(", ")] == [1, 2, 3]
 
 
 def test_date_examples_skip_the_day_of_the_appointment_being_moved():
-    assert date_examples(date(2026, 12, 27), skip=date(2026, 12, 28)) == "ngày kia (29/12), thứ năm (31/12), 02/01"
+    assert date_examples(date(2026, 12, 27), skip=date(2026, 12, 28)) == "ngày kia (29/12), thứ tư (30/12), thứ năm (31/12)"
