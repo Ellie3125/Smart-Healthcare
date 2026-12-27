@@ -21,6 +21,7 @@ REQUIRED_TEMPLATES = (
     "specialty_ask",
     "specialty_match",
     "specialty_fallback",
+    "search_other_specialty",
     "not_understood",
     "out_of_scope_free",
     "backend_unavailable",

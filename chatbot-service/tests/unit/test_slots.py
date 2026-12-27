@@ -75,11 +75,11 @@ def test_date_without_pending_search_goes_to_model(tables):
     assert r(tables, "thứ sáu").route == "MODEL"
 
 
-def test_search_button_after_single_suggestion_carries_specialty(tables):
+def test_search_button_after_suggestion_carries_the_specialties(tables):
     state = {"intent": "SUGGEST_SPECIALTY", "stage": "DONE", "slots": {"specialty_codes": ["DA_LIEU"]}}
-    assert route(tables, state, None, "SEARCH_SLOTS", TODAY).slots == {"specialty_code": "DA_LIEU"}
+    assert route(tables, state, None, "SEARCH_SLOTS", TODAY).slots == {"specialty_codes": ["DA_LIEU"]}
     two = {"intent": "SUGGEST_SPECIALTY", "stage": "DONE", "slots": {"specialty_codes": ["HO_HAP", "TAI_MUI_HONG"]}}
-    assert route(tables, two, None, "SEARCH_SLOTS", TODAY).slots == {}
+    assert route(tables, two, None, "SEARCH_SLOTS", TODAY).slots == {"specialty_codes": ["HO_HAP", "TAI_MUI_HONG"]}
 
 
 def test_red_flag_still_wins_during_search(tables):
