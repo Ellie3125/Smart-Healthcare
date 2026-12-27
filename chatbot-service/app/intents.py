@@ -15,7 +15,7 @@ from app.backend import BackendError, BackendNotFound, SessionExpired
 from app.config_tables import Tables
 from app.router import ACTION_INTENT, Routed
 from app.schemas import ChatContext, ChatState, Proposal, TurnOption, TurnResponse
-from app.slots import VIETNAM, format_date
+from app.slots import VIETNAM, date_examples, format_date
 from app.tools.models import AppointmentOut, SlotOption
 from app.tools.read_tools import ReadTools
 
@@ -69,7 +69,7 @@ class ToolIntentHandler:
         kept = {k: v for k, v in slots.items() if k in ("specialty_code", "specialty_codes")}
         ask_again: ChatState = {"intent": "SEARCH_SLOTS", "stage": "COLLECTING", "slots": kept, "missing_slots": ["service_date"]}
         if "service_date" not in slots:
-            return TurnResponse(reply=intro + self._t.template("ask_date", specialty=where), intent="SEARCH_SLOTS"), ask_again
+            return TurnResponse(reply=intro + self._t.template("ask_date", specialty=where, examples=date_examples(today)), intent="SEARCH_SLOTS"), ask_again
 
         service_date = date.fromisoformat(slots["service_date"])
         if service_date < today:
@@ -188,7 +188,8 @@ class ToolIntentHandler:
             "intent": "RESCHEDULE", "stage": "COLLECTING", "slots": {"appointment_number": old.appointment_number}, "missing_slots": ["service_date"],
         }
         if target is None:
-            reply = self._t.template("reschedule_ask_date", number=old.appointment_number, date=format_date(old.service_date))
+            reply = self._t.template("reschedule_ask_date", number=old.appointment_number, date=format_date(old.service_date),
+                                     examples=date_examples(today, skip=old.service_date))
             return TurnResponse(reply=reply, intent="RESCHEDULE"), waiting
         service_date = date.fromisoformat(target)
         if service_date < today:

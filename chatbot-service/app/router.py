@@ -97,25 +97,27 @@ def route(tables: Tables, state: ChatState, text: str | None, suggestion: Sugges
     if codes and not (asked_date and has_date):  # vừa hỏi ngày: "ngày mai, mình đau bụng" là trả lời ngày
         return Routed("SHORTCUT", "SUGGEST_SPECIALTY", codes, has_symptoms=True)
 
-    if (asked_date or previous) and has_date:
+    just_suggested = state.get("intent") == "SUGGEST_SPECIALTY" and state.get("stage") == "DONE"
+    if (asked_date or just_suggested) and has_date:
         return Routed("SHORTCUT", "SEARCH_SLOTS", slots=_search_slots(tables, text, today, previous))
+    if any(_hit(message, p, strict=True) for p in tables.symptom_words):  # triệu chứng ngoài bảng: hiện danh sách khoa
+        return Routed("SHORTCUT", "SUGGEST_SPECIALTY", [], has_symptoms=True)
     # Lượt trước chatbot hỏi mô tả triệu chứng: câu này là câu trả lời, kể cả khi không khớp bảng (hiện danh sách để tự chọn).
     if collecting and state.get("intent") == "SUGGEST_SPECIALTY":
         return Routed("SHORTCUT", "SUGGEST_SPECIALTY", [], has_symptoms=True)
     return Routed("MODEL")
 
 
+def _hit(message: Message, phrase: Phrase, strict: bool) -> bool:
+    """strict: câu gõ không dấu thì bỏ cụm một chữ, vì "da", "ho", "dau" còn là "đã", "hộ", "đầu" ("dat lich ho toi")."""
+    return message.matches(phrase) and (not strict or message.accent_mode or " " in phrase.plain)
+
+
 def match_specialties(tables: Tables, message: Message, strict: bool = False) -> list[str]:
-    """Chuyên khoa có điểm > 0, điểm cao trước; hòa điểm giữ thứ tự trong bảng. Từ khóa triệu chứng 2 điểm, vị trí 1 điểm.
-
-    strict: câu gõ không dấu thì bỏ từ khóa một chữ, vì "da", "ho", "tai" còn là "đã", "hộ", "tại" ("dat lich ho toi").
-    """
-    def hit(phrase: Phrase) -> bool:
-        return message.matches(phrase) and (not strict or message.accent_mode or " " in phrase.plain)
-
+    """Chuyên khoa có điểm > 0, điểm cao trước; hòa điểm giữ thứ tự trong bảng. Từ khóa triệu chứng 2 điểm, vị trí 1 điểm."""
     scored: list[tuple[int, int, str]] = []
     for order, (code, keywords, body_parts) in enumerate(tables.hints):
-        score = 2 * sum(hit(p) for p in keywords) + sum(hit(p) for p in body_parts)
+        score = 2 * sum(_hit(message, p, strict) for p in keywords) + sum(_hit(message, p, strict) for p in body_parts)
         if score > 0:
             scored.append((-score, order, code))
     return [code for _, _, code in sorted(scored)][: tables.specialties.max_suggestions]

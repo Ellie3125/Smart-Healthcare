@@ -6,6 +6,7 @@ import { assistantApi, type ChatTurnBody } from '../../api/assistantApi';
 import { patientGet } from '../../shared/lib/http';
 import { Banner, Button, Card, FormField, Input, Select, Skeleton, useToast } from '../../shared/ui';
 import { extractPatientError } from '../../shared/lib/errors';
+import { loadChat, saveChat, withResult } from './chatStorage';
 import { ProposalCard } from './ProposalCard';
 import type { ChatMessage, ChatOption, ChatProposal, ChatSuggestionCode, ChatTurnReply } from '../../types/assistant';
 
@@ -54,15 +55,18 @@ const welcomeMessage = (): ChatMessage => ({ id: nextId('welcome'), role: 'assis
  * P25 — Trợ lý trên web bệnh nhân (contract docs/api/chatbot.md §3, §6):
  * - Gọi API chat của .NET; mỗi cuộc trò chuyện gắn với một hồ sơ, đổi hồ sơ là mở cuộc mới
  * - `status.available=false` -> báo tạm ngưng, khóa ô nhập; nút gợi ý vẫn bấm được (đường tắt không cần model)
+ * - Rời trang (thanh toán, xem vé) rồi quay lại vẫn còn cuộc trò chuyện (chatStorage)
  * - Đặt, đổi, hủy: thẻ xác nhận ngay trong khung chat (ProposalCard); chuyên khoa hỏi tiếp lịch khám
  * - Câu có dấu hiệu cấp cứu: hiện nút gọi 115, TUYỆT ĐỐI KHÔNG hiện nút đặt lịch
  */
 export const ChatbotWorkspace: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
   const { pushToast } = useToast();
   const [inputText, setInputText] = useState('');
-  const [selectedProfileId, setSelectedProfileId] = useState('');
+  const [saved] = useState(loadChat);
+  const [selectedProfileId, setSelectedProfileId] = useState(saved?.conversation.patientId ?? '');
   const [generation, setGeneration] = useState(0);
-  const [messages, setMessages] = useState<ChatMessage[]>(() => [welcomeMessage()]);
+  const [messages, setMessages] = useState<ChatMessage[]>(() => saved?.messages ?? [welcomeMessage()]);
+  const shownConversationId = useRef(saved?.conversation.conversationId);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const statusQuery = useQuery({
@@ -76,12 +80,13 @@ export const ChatbotWorkspace: React.FC<{ compact?: boolean }> = ({ compact = fa
     queryFn: () => patientGet<ProfileMini[]>('/api/patient/profiles'),
   });
   const profiles = profilesQuery.data ?? [];
-  const activeProfileId = selectedProfileId || profiles[0]?.patientId || '';
+  const activeProfileId = (profiles.find((p) => p.patientId === selectedProfileId) ?? profiles[0])?.patientId ?? '';
 
   const conversationQuery = useQuery({
     queryKey: ['patient', 'chat-conversation', activeProfileId, generation],
     queryFn: () => assistantApi.openConversation(activeProfileId),
     enabled: Boolean(activeProfileId),
+    initialData: generation === 0 && saved?.conversation.patientId === activeProfileId ? saved.conversation : undefined,
     staleTime: Infinity,
     gcTime: 0,
     retry: false,
@@ -90,8 +95,22 @@ export const ChatbotWorkspace: React.FC<{ compact?: boolean }> = ({ compact = fa
 
   // Cuộc trò chuyện mới (đổi hồ sơ hoặc bấm "Cuộc mới"): bắt đầu lại khung chat.
   useEffect(() => {
-    if (conversationId) setMessages([welcomeMessage()]);
+    if (!conversationId || conversationId === shownConversationId.current) return;
+    shownConversationId.current = conversationId;
+    setMessages([welcomeMessage()]);
   }, [conversationId]);
+
+  const conversation = conversationQuery.data;
+  useEffect(() => {
+    if (conversation) saveChat({ conversation, messages });
+  }, [conversation, messages]);
+
+  // Thẻ đặt lịch chuyển trang ngay khi xong, nên ghi cả vào bộ nhớ của tab chứ không chỉ vào state.
+  const markDone = (messageId: string, proposal: ChatProposal, result: string) => {
+    setMessages((prev) => withResult(prev, messageId, proposal, result));
+    const stored = loadChat();
+    if (stored) saveChat({ ...stored, messages: withResult(stored.messages, messageId, proposal, result) });
+  };
 
   useEffect(() => {
     const box = scrollRef.current;
@@ -185,7 +204,10 @@ export const ChatbotWorkspace: React.FC<{ compact?: boolean }> = ({ compact = fa
                 <Select
                   {...props}
                   value={activeProfileId}
-                  onChange={(e) => setSelectedProfileId(e.target.value)}
+                  onChange={(e) => {
+                    setSelectedProfileId(e.target.value);
+                    setGeneration((g) => g + 1);
+                  }}
                   options={profiles.map((p) => ({ value: p.patientId, label: `${p.fullName} (${p.relationship})` }))}
                 />
               )}
@@ -225,6 +247,7 @@ export const ChatbotWorkspace: React.FC<{ compact?: boolean }> = ({ compact = fa
               message={msg}
               patientName={profiles.find((p) => p.patientId === msg.patientId)?.fullName ?? ''}
               onAsk={(text) => sendText(text, false)}
+              onDone={(proposal, result) => markDone(msg.id, proposal, result)}
               disabled={!canSend}
               modelUnavailable={isUnavailable}
             />
@@ -288,12 +311,18 @@ const MessageBubble: React.FC<{
   message: ChatMessage;
   patientName: string;
   onAsk: (text: string) => void;
+  onDone: (proposal: ChatProposal, result: string) => void;
   disabled: boolean;
   modelUnavailable: boolean;
-}> = ({ message, patientName, onAsk, disabled, modelUnavailable }) => {
+}> = ({ message, patientName, onAsk, onDone, disabled, modelUnavailable }) => {
   const isUser = message.role === 'user';
   const renderCard = (proposal: ChatProposal) => (
-    <ProposalCard proposal={proposal} patientId={message.patientId ?? ''} patientName={patientName} />
+    <ProposalCard
+      proposal={proposal}
+      patientId={message.patientId ?? ''}
+      patientName={patientName}
+      onDone={(result) => onDone(proposal, result)}
+    />
   );
   return (
     <div className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
@@ -360,8 +389,8 @@ const OptionCard: React.FC<{
   disabled: boolean;
   modelUnavailable: boolean;
 }> = ({ option, renderCard, onAsk, disabled, modelUnavailable }) => {
-  const [open, setOpen] = useState(false);
   const { proposal } = option;
+  const [open, setOpen] = useState(Boolean(proposal?.result)); // thẻ đã thực hiện: hiện lại kết quả
   if (option.kind === 'Doctor' && option.doctorId) {
     return (
       <div className="rounded-xl bg-surface-container-low/80 p-3 text-xs">

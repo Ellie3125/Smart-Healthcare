@@ -42,6 +42,8 @@ export interface ChatProposal {
   currency: string;
   appointmentId?: string | null;
   appointmentNumber?: string | null;
+  /** Chỉ có ở web: câu kết quả sau khi lệnh trên thẻ đã chạy xong. */
+  result?: string;
 }
 
 /** Lựa chọn bấm được: bác sĩ (đặt lịch), lịch hẹn, chuyên khoa. Số suất trong nhãn chỉ để tham khảo. */
@@ -65,7 +67,7 @@ export interface ChatTurnReply {
   emergency?: boolean;
 }
 
-/** Tin nhắn hiển thị trên khung chat (chỉ giữ trong trình duyệt). */
+/** Tin nhắn hiển thị trên khung chat (chỉ giữ trong tab của trình duyệt, pages/assistant/chatStorage.ts). */
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';

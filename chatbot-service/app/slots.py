@@ -129,3 +129,11 @@ def match_specialty_name(tables: Tables, text: str) -> str | None:
 
 def format_date(value: date) -> str:
     return value.strftime("%d/%m/%Y")
+
+
+def date_examples(today: date, skip: date | None = None) -> str:
+    """Ví dụ cách nói ngày, tính từ hôm nay để không gợi ý ngày đã qua; skip: ngày của lịch đang đổi."""
+    days = [d for d in (today + timedelta(days=n) for n in range(1, 8)) if d != skip]
+    first, weekday, numeric = days[0], days[2], days[4]
+    near = "ngày mai" if first == today + timedelta(days=1) else "ngày kia"
+    return f"{near} ({first:%d/%m}), {_WEEKDAYS[weekday.weekday()][1][0]} ({weekday:%d/%m}), {numeric:%d/%m}"

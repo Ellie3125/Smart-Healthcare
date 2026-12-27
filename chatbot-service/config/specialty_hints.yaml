@@ -6,7 +6,7 @@
 #
 # Quy ước so khớp: không phân biệt hoa thường, bỏ dấu câu. Câu có dấu tiếng Việt thì so với cụm có dấu ("ngạt mũi" khác "ngất");
 # câu gõ không dấu thì so với cụm đã bỏ dấu. Mỗi cụm khớp theo nguyên từ.
-version: "2026-11-17"
+version: "2026-12-27"
 status: draft
 reviewed_by: null
 
@@ -89,6 +89,9 @@ specialty_hints:
     keywords: [sốt, mệt mỏi, đau đầu, chóng mặt, khám tổng quát, khám sức khỏe]
 
 max_suggestions: 2
+
+# Từ cho biết câu đang mô tả triệu chứng. Không khớp khoa nào ở trên (ví dụ "đau mắt") thì hiện danh sách khoa để bệnh nhân tự chọn.
+symptom_words: [bị đau, bị nhức, bị sưng, bị viêm, đau, nhức, sưng, viêm]
 
 disclaimer: >-
   Gợi ý chỉ mang tính tham khảo theo mô tả của bạn, không phải chẩn đoán. Bác sĩ sẽ đánh giá khi khám.

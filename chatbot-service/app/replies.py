@@ -49,7 +49,7 @@ def _specialty_reply(tables: Tables, routed: Routed) -> tuple[TurnResponse, Chat
         chosen = list(tables.specialty_by_code.values())
         reply = f"{tables.template('specialty_fallback')} {disclaimer}"
 
-    # Chỉ lưu mã chuyên khoa đã gợi ý; mô tả triệu chứng không vào State (Giải pháp §11.3.4).
+    # Chỉ lưu mã chuyên khoa đã gợi ý (danh sách đầy đủ không phải gợi ý); mô tả triệu chứng không vào State (Giải pháp §11.3.4).
     # Bệnh nhân tự chọn chuyên khoa rồi tìm lịch; chatbot không tự đặt lịch theo gợi ý.
     return (
         TurnResponse(
@@ -60,5 +60,5 @@ def _specialty_reply(tables: Tables, routed: Routed) -> tuple[TurnResponse, Chat
                 TurnOption(kind="Specialty", specialty_code=s.code, label=f"{s.name}: {s.description}") for s in chosen
             ],
         ),
-        {"intent": "SUGGEST_SPECIALTY", "stage": "DONE", "slots": {"specialty_codes": [s.code for s in chosen]}},
+        {"intent": "SUGGEST_SPECIALTY", "stage": "DONE", "slots": {"specialty_codes": routed.specialty_codes}},
     )
