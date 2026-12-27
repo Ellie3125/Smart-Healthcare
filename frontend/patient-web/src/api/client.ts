@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { clearPatientSession, getPatientToken } from '../shared/lib/authStorage';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 
@@ -10,7 +11,7 @@ export const apiClient = axios.create({
 });
 
 apiClient.interceptors.request.use((config) => {
-  const token = localStorage.getItem('patient_token');
+  const token = getPatientToken();
   if (token && config.headers) {
     config.headers.Authorization = `Bearer ${token}`;
   }
@@ -21,8 +22,7 @@ apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401) {
-      localStorage.removeItem('patient_token');
-      localStorage.removeItem('patient_user');
+      clearPatientSession();
       if (!['/login', '/register', '/verify-email', '/verify-email-pending'].includes(window.location.pathname)) {
         window.location.href = '/login';
       }

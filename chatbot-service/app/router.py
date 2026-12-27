@@ -4,10 +4,11 @@ Thứ tự kiểm cố định:
   1. Dấu hiệu nguy hiểm — luôn trước tiên, kể cả khi câu cũng khớp chuyên khoa hay intent (§11.3.4 bước 2).
   2. Hỏi tư vấn chuyên môn (chẩn đoán, thuốc, kê đơn, xét nghiệm) — từ chối (Phạm vi §2.2).
   3. Chào hỏi / hỏi chatbot làm được gì.
-  4. Cụm từ của intent (bảng intents). Tìm lịch thì trích luôn ngày và tên khoa trong câu.
+  4. Trả lời cho lượt trước: "chọn 2" với danh sách vừa hiện; "đồng ý"/"thôi" khi có thẻ chờ (không thực thi gì, BOT-05).
+     Cụm từ của intent (bảng intents). Tìm lịch thì trích luôn ngày và tên khoa trong câu; đổi/hủy thì trích mã lịch và ngày.
   5. Nhắc tên khoa ("khám da liễu", hoặc bấm chọn khoa vừa được gợi ý) — tìm lịch khoa đó.
   6. Mô tả triệu chứng — gợi ý chuyên khoa.
-  7. Đang chờ trả lời của lượt trước: ngày cho tìm lịch, mô tả cho gợi ý chuyên khoa.
+  7. Đang chờ trả lời của lượt trước: ngày cho tìm lịch, ngày hoặc mã lịch cho đổi/hủy, mô tả cho gợi ý chuyên khoa.
   8. Còn lại là câu tự do, cần model.
 Nút gợi ý (suggestion) đi thẳng tới intent, không qua các bước trên.
 """
@@ -20,10 +21,11 @@ from typing import Literal
 
 from app.config_tables import Tables
 from app.schemas import ChatState, Intent, Suggestion
-from app.slots import match_specialty_name, parse_date
-from app.textnorm import Message
+from app.slots import match_specialty_name, parse_change, parse_date, parse_pick
+from app.textnorm import Message, plain
 
 Route = Literal["SHORTCUT", "MODEL"]
+ACTION_INTENT: dict[str, Intent] = {"Book": "BOOK", "Reschedule": "RESCHEDULE", "Cancel": "CANCEL"}
 
 
 @dataclass(frozen=True)
@@ -35,6 +37,7 @@ class Routed:
     # SUGGEST_SPECIALTY: True khi có mô tả để tra bảng; False khi chỉ bấm nút/hỏi "khám khoa nào" mà chưa mô tả.
     has_symptoms: bool = False
     # SEARCH_SLOTS: slot đã có sau lượt này (gộp với slot của lượt trước): service_date (ISO), specialty_code.
+    # CANCEL, RESCHEDULE: xem parse_change. Mọi intent có thẻ: pick (số thứ tự vừa chọn) hoặc reply ("confirm" | "decline").
     slots: dict = field(default_factory=dict)
 
 
@@ -53,6 +56,17 @@ def route(tables: Tables, state: ChatState, text: str | None, suggestion: Sugges
     if message.any(tables.help):
         return Routed("SHORTCUT", "HELP")
 
+    choices = state.get("choices") or []
+    if choices and (pick := parse_pick(text)) is not None:
+        return Routed("SHORTCUT", ACTION_INTENT[choices[0]["action"]], slots={"pick": pick})
+    if state.get("stage") == "AWAITING_CONFIRMATION":
+        declined = message.any(tables.decline) or plain(text) in ("khong", "khong can")
+        if message.any(tables.confirm) and not declined:
+            return Routed("SHORTCUT", state.get("intent"), slots={"reply": "confirm"})
+        # "thôi đổi lịch khác giúp mình" là yêu cầu mới, không phải bỏ qua.
+        if declined and not any(message.any(phrases) for _, phrases in tables.intents):
+            return Routed("SHORTCUT", state.get("intent"), slots={"reply": "decline"})
+
     collecting = state.get("stage") == "COLLECTING"
     # Đang hỏi dở để tìm lịch: giữ slot đã có (ví dụ đã có khoa, giờ bổ sung ngày).
     previous = (state.get("slots") or {}) if collecting and state.get("intent") == "SEARCH_SLOTS" else {}
@@ -64,7 +78,16 @@ def route(tables: Tables, state: ChatState, text: str | None, suggestion: Sugges
                 return Routed("SHORTCUT", "SUGGEST_SPECIALTY", codes, has_symptoms=bool(codes))
             if intent == "SEARCH_SLOTS":
                 return Routed("SHORTCUT", "SEARCH_SLOTS", slots=_search_slots(tables, text, today, previous))
+            if intent in ("CANCEL", "RESCHEDULE"):
+                return Routed("SHORTCUT", intent, slots=parse_change(text, today))
             return Routed("SHORTCUT", intent)
+
+    # Đang chọn lịch hoặc ngày mới để đổi/hủy: câu có mã lịch hoặc ngày là câu trả lời.
+    if collecting and state.get("intent") in ("CANCEL", "RESCHEDULE") and (found := parse_change(text, today)):
+        known = {k: v for k, v in (state.get("slots") or {}).items() if k in ("appointment_number", "service_date")}
+        if "appointment_number" in known and "date" in found:  # đã có lịch cần đổi: ngày này là ngày mới
+            found["service_date"] = found.pop("date")
+        return Routed("SHORTCUT", state["intent"], slots=known | found)
 
     if match_specialty_name(tables, text):
         return Routed("SHORTCUT", "SEARCH_SLOTS", slots=_search_slots(tables, text, today, previous))

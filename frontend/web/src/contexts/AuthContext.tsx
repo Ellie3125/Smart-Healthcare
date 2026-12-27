@@ -1,7 +1,18 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { QueryClientContext } from '@tanstack/react-query';
 import { UserProfile, LoginResponse } from '../types/auth';
 import { apiClient } from '../api/client';
+import {
+  broadcastStaffLogout,
+  clearLegacyStaffAuth,
+  clearStaffSession,
+  getStaffToken,
+  getStaffUser,
+  isStaffLogoutStorageEvent,
+  isStaffSessionInvalidatedByLogout,
+  setStaffSession,
+  setStaffUser,
+} from '../shared/lib/authStorage';
 
 interface AuthContextType {
   user: UserProfile | null;
@@ -16,33 +27,66 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const queryClient = useContext(QueryClientContext);
-  const [user, setUser] = useState<UserProfile | null>(() => {
-    const savedUser = localStorage.getItem('user');
-    return savedUser ? JSON.parse(savedUser) : null;
-  });
-  const [token, setToken] = useState<string | null>(() => localStorage.getItem('token'));
+  const [user, setUser] = useState<UserProfile | null>(() =>
+    isStaffSessionInvalidatedByLogout() ? null : getStaffUser(),
+  );
+  const [token, setToken] = useState<string | null>(() =>
+    isStaffSessionInvalidatedByLogout() ? null : getStaffToken(),
+  );
   const [isLoading, setIsLoading] = useState(true);
 
+  const clearLocalSession = useCallback(() => {
+    setToken(null);
+    setUser(null);
+    clearStaffSession();
+    queryClient?.clear();
+  }, [queryClient]);
+
   useEffect(() => {
+    let cancelled = false;
+
     const initializeAuth = async () => {
-      const storedToken = localStorage.getItem('token');
+      clearLegacyStaffAuth();
+      if (isStaffSessionInvalidatedByLogout()) {
+        clearLocalSession();
+        if (!cancelled) setIsLoading(false);
+        return;
+      }
+      const storedToken = getStaffToken();
       if (storedToken) {
         try {
           const res = await apiClient.get<UserProfile>('/me');
-          setUser(res.data);
-          localStorage.setItem('user', JSON.stringify(res.data));
+          if (!cancelled && getStaffToken() === storedToken && !isStaffSessionInvalidatedByLogout()) {
+            setUser(res.data);
+            setStaffUser(res.data);
+          }
         } catch {
-          logout();
+          if (!cancelled) clearLocalSession();
         }
       }
-      setIsLoading(false);
+      if (!cancelled) setIsLoading(false);
     };
 
     initializeAuth();
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [clearLocalSession]);
+
+  useEffect(() => {
+    const handleStorage = (event: StorageEvent) => {
+      if (isStaffLogoutStorageEvent(event)) {
+        clearLocalSession();
+      }
+    };
+
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, [clearLocalSession]);
 
   const login = (data: LoginResponse) => {
-    setToken(data.accessToken);
     const profile: UserProfile = {
       userId: data.userId,
       userName: data.userName,
@@ -50,17 +94,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       doctorId: data.doctorId,
       roomId: data.roomId,
     };
+    setStaffSession(data.accessToken, profile);
+    setToken(data.accessToken);
     setUser(profile);
-    localStorage.setItem('token', data.accessToken);
-    localStorage.setItem('user', JSON.stringify(profile));
   };
 
   const logout = () => {
-    setToken(null);
-    setUser(null);
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
-    queryClient?.clear();
+    clearLocalSession();
+    broadcastStaffLogout();
   };
 
   return (

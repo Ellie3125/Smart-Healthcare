@@ -29,6 +29,21 @@ export type ChatSuggestionCode =
   | 'CANCEL'
   | 'SUGGEST_SPECIALTY';
 
+/** Thẻ xác nhận (contract §4): chatbot dựng từ dữ liệu Backend, web chỉ gọi API khi người dùng bấm nút trên thẻ. */
+export interface ChatProposal {
+  action: 'Book' | 'Reschedule' | 'Cancel';
+  summary: string;
+  doctorId: string;
+  doctorName?: string | null;
+  doctorRankName?: string | null;
+  specialtyName?: string | null;
+  serviceDate: string;
+  fee: number;
+  currency: string;
+  appointmentId?: string | null;
+  appointmentNumber?: string | null;
+}
+
 /** Lựa chọn bấm được: bác sĩ (đặt lịch), lịch hẹn, chuyên khoa. Số suất trong nhãn chỉ để tham khảo. */
 export interface ChatOption {
   kind: 'Doctor' | 'Appointment' | 'Specialty';
@@ -37,13 +52,14 @@ export interface ChatOption {
   doctorId?: string | null;
   serviceDate?: string | null;
   appointmentId?: string | null;
+  /** Có thì nút trên lựa chọn mở thẻ này; lịch không đổi/hủy được thì không có. */
+  proposal?: ChatProposal | null;
 }
 
 export interface ChatTurnReply {
   reply: string;
   suggestions: ChatSuggestionCode[];
-  /** Đề nghị chờ xác nhận (contract §4, chờ H-06); hiện chatbot chưa tạo. */
-  proposal: unknown | null;
+  proposal: ChatProposal | null;
   options: ChatOption[];
   /** Câu có dấu hiệu cấp cứu (chatbot gắn khi intent EMERGENCY): hiện nút gọi 115, không hiện nút đặt lịch. */
   emergency?: boolean;
@@ -54,7 +70,10 @@ export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+  /** Hồ sơ của lúc gửi câu hỏi: thẻ xác nhận thực hiện cho đúng hồ sơ này dù người dùng đã đổi hồ sơ. */
+  patientId?: string;
   options?: ChatOption[];
+  proposal?: ChatProposal | null;
   suggestions?: ChatSuggestionCode[];
   emergency?: boolean;
 }

@@ -5,6 +5,7 @@ import { Activity, AlertCircle, CreditCard, ShieldAlert, UserPlus } from 'lucide
 import { clinicalApi } from '../../api/clinicalApi';
 import { patientGet } from '../../shared/lib/http';
 import { createPatientRealtimeConnection } from '../../shared/lib/signalr';
+import { getPatientToken } from '../../shared/lib/authStorage';
 import {
   Banner,
   Button,
@@ -41,7 +42,7 @@ export const TodayJourneyPage: React.FC = () => {
   useEffect(() => {
     const conn = createPatientRealtimeConnection(
       '/hubs/patient',
-      () => localStorage.getItem('patient_token'),
+      getPatientToken,
       ['JourneyUpdated', 'QueueCalled'],
       {
         onReconnected: () => {

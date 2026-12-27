@@ -1,8 +1,8 @@
 """Công cụ chỉ đọc của chatbot (contract docs/api/chatbot.md §5.1). Whitelist: chỉ các hàm trong file này.
 
 Danh tính lấy từ ChatContext (do .NET truyền), không nhận UserId/PatientId làm tham số (BOT-03). API .NET trả dữ liệu của mọi hồ sơ
-tài khoản đại diện; công cụ lọc đúng hồ sơ của cuộc trò chuyện. Không có công cụ thay đổi dữ liệu: đặt, đổi, hủy đi qua đề nghị chờ
-xác nhận (E1) khi có, và người dùng bấm nút trên web bệnh nhân.
+tài khoản đại diện; công cụ lọc đúng hồ sơ của cuộc trò chuyện. Không có công cụ thay đổi dữ liệu: đặt, đổi, hủy do
+web bệnh nhân gọi .NET khi người dùng bấm nút trên thẻ xác nhận (contract §4).
 
 Thiếu so với contract (ghi lại để nối khi .NET có):
   - E5 danh mục chuyên khoa cho bệnh nhân: tìm bác sĩ lọc theo tên khoa thay vì specialtyId.
@@ -109,6 +109,7 @@ def _appointment(item: dict) -> AppointmentOut:
     return AppointmentOut(
         appointment_id=item["appointmentId"],
         appointment_number=item["appointmentNumber"],
+        doctor_id=item["doctorId"],
         doctor_name=item.get("doctorName"),
         service_date=item["serviceDate"],
         status=item["status"],

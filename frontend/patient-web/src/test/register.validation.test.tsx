@@ -22,6 +22,7 @@ describe('RegisterPage inline onBlur validation', () => {
   beforeEach(() => {
     patientApiMock.reset();
     localStorage.clear();
+    sessionStorage.clear();
   });
 
   it('shows error right below field when blurring empty or invalid account inputs', () => {

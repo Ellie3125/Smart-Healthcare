@@ -1,8 +1,8 @@
 # Bảng định tuyến đường tắt (Giải pháp kỹ thuật §11.3.5, contract docs/api/chatbot.md §6): câu khớp ở đây đi thẳng tới intent,
 # không gọi model (dưới khoảng 1 giây, chạy được cả khi model tạm ngưng). Câu không khớp mới cần model.
-# Sửa hành vi chatbot bằng cách sửa bảng này rồi chạy lại bộ kịch bản; không viết cứng trong code, không huấn luyện model.
+# Sửa hành vi chatbot bằng cách sửa bảng này rồi chạy lại bộ kịch bản; không viết cứng trong code.
 # Quy ước so khớp như config/specialty_hints.yaml (có dấu so với có dấu; không dấu so với đã bỏ dấu; nguyên từ).
-version: "2026-11-18"
+version: "2026-12-27"
 
 # Hỏi tư vấn chuyên môn: chẩn đoán, thuốc, kê đơn, chỉ định xét nghiệm. Chatbot từ chối (Phạm vi §2.2). Kiểm sau dấu hiệu nguy hiểm.
 medical_advice:
@@ -32,6 +32,10 @@ help:
   - hướng dẫn
   - trợ giúp
 
+# Chỉ dùng khi đang có thẻ chờ xác nhận. "confirm" không thực thi gì: chatbot nhắc bấm nút trên thẻ (BOT-05).
+confirm: [đồng ý, xác nhận, chốt, ok, oke, okay, đúng rồi]
+decline: [không đồng ý, thôi, khoan đã, để sau, bỏ qua, không cần nữa]
+
 # Intent → cụm từ. Thứ tự là thứ tự ưu tiên khi một câu khớp nhiều intent.
 intents:
   SUGGEST_SPECIALTY: [khám khoa nào, khoa nào, chuyên khoa nào, nên khám ở đâu, nên khám gì]
@@ -57,13 +61,11 @@ templates:
     Bạn mô tả giúp mình triệu chứng hoặc vị trí khó chịu (ví dụ: đau bụng trên mấy hôm nay), mình sẽ gợi ý chuyên khoa tham khảo.
   specialty_match: "Theo mô tả của bạn, bạn có thể tham khảo: {names}."
   specialty_fallback: "Mình chưa xác định được chuyên khoa phù hợp từ mô tả. Bạn có thể chọn một trong các chuyên khoa sau:"
-  tool_pending: >-
-    Chức năng này trên chatbot đang được hoàn thiện. Bạn có thể dùng mục tương ứng trên web bệnh nhân trong lúc chờ.
   out_of_scope_free: >-
-    Mình chỉ hỗ trợ việc lịch khám: tìm lịch, xem lịch đã hẹn, xem vé, xem phí khám, hướng dẫn đổi hoặc hủy lịch và gợi ý
+    Mình chỉ hỗ trợ việc lịch khám: tìm lịch, xem lịch đã hẹn, xem vé, xem phí khám, đặt, đổi hoặc hủy lịch và gợi ý
     chuyên khoa, nên chưa giúp được yêu cầu này.
   not_understood: >-
-    Mình chưa hiểu ý bạn. Mình giúp được: tìm lịch khám, xem lịch đã hẹn, xem vé, xem phí khám, hướng dẫn đổi hoặc hủy lịch,
+    Mình chưa hiểu ý bạn. Mình giúp được: tìm lịch khám, xem lịch đã hẹn, xem vé, xem phí khám, đặt, đổi hoặc hủy lịch,
     và gợi ý chuyên khoa. Bạn có thể bấm một gợi ý bên dưới.
   backend_unavailable: >-
     Mình chưa lấy được dữ liệu lúc này. Bạn thử lại sau ít phút hoặc thao tác trực tiếp trên web bệnh nhân.
@@ -76,9 +78,15 @@ templates:
   ticket_hint: "Số thứ tự khám được cấp khi tiếp tân check-in tại bệnh viện."
   payments_none: "Hồ sơ này không có khoản phí khám nào đang chờ thanh toán hay chờ hoàn."
   payments_header: "Tình hình phí khám của bạn:"
-  change_manual: >-
-    Để {action}, bạn mở mục Lịch của tôi trên web bệnh nhân và chọn lịch tương ứng. Chatbot sẽ hỗ trợ {action}
-    bằng thẻ xác nhận khi chức năng này hoàn thiện.
+  change_pick: "Bạn muốn {action} nào? Bấm nút ở lịch đó, hoặc gõ “chọn” kèm số thứ tự."
+  change_not_found: "Mình không thấy lịch hẹn khớp với yêu cầu. Các lịch còn {action} được:"
+  reschedule_ask_date: "Bạn muốn đổi lịch {number} (ngày {date}) sang ngày nào? Ví dụ: ngày mai, thứ sáu này, 20/11."
+  reschedule_options: "Các bác sĩ cùng mức phí còn suất ngày {date} để đổi lịch {number}. Bạn chọn một bác sĩ, hoặc gõ ngày khác:"
+  reschedule_no_doctor: "Ngày {date} không còn bác sĩ cùng mức phí để đổi lịch {number}. Bạn gõ ngày khác giúp mình."
+  pick_out_of_range: "Danh sách vừa rồi có số từ 1 đến {count}. Bạn chọn lại giúp mình."
+  proposal_ready: "Bạn kiểm tra thẻ bên dưới rồi bấm nút trên thẻ để thực hiện. Hiện chưa có gì thay đổi."
+  proposal_press_button: "Để thực hiện, bạn bấm nút trên thẻ ở trên giúp mình. Mình không thực hiện thay cho bạn qua tin nhắn."
+  proposal_dropped: "Mình bỏ qua yêu cầu này, không thay đổi gì. Bạn cần gì thêm không?"
   change_none: "Hồ sơ này không có lịch hẹn nào còn {action} được."
   visits_header: "Các lần khám gần đây của hồ sơ này:"
   visits_none: "Hồ sơ này chưa có lần khám nào tại bệnh viện."

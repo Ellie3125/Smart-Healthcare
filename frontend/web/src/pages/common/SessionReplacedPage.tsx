@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, LogIn } from 'lucide-react';
 import { Button, Card } from '../../shared/ui';
+import { clearStaffSession } from '../../shared/lib/authStorage';
 
 /**
  * S04(b) — Phiên RoomAccount bị đá/thay thế bởi đăng nhập trên thiết bị khác.
@@ -9,8 +10,7 @@ import { Button, Card } from '../../shared/ui';
  */
 export const SessionReplacedPage: React.FC = () => {
   useEffect(() => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
+    clearStaffSession();
   }, []);
 
   return (

@@ -2,6 +2,14 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { QueryClientContext } from '@tanstack/react-query';
 import { UserProfile, LoginResponse } from '../types/auth';
 import { apiClient } from '../api/client';
+import {
+  clearLegacyPatientAuth,
+  clearPatientSession,
+  getPatientToken,
+  getPatientUser,
+  setPatientSession,
+  setPatientUser,
+} from '../shared/lib/authStorage';
 
 interface AuthContextType {
   user: UserProfile | null;
@@ -16,16 +24,14 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const queryClient = useContext(QueryClientContext);
-  const [user, setUser] = useState<UserProfile | null>(() => {
-    const saved = localStorage.getItem('patient_user');
-    return saved ? JSON.parse(saved) : null;
-  });
-  const [token, setToken] = useState<string | null>(() => localStorage.getItem('patient_token'));
+  const [user, setUser] = useState<UserProfile | null>(() => getPatientUser());
+  const [token, setToken] = useState<string | null>(() => getPatientToken());
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
     const initAuth = async () => {
-      const storedToken = localStorage.getItem('patient_token');
+      clearLegacyPatientAuth();
+      const storedToken = getPatientToken();
       if (storedToken) {
         try {
           const res = await apiClient.get<UserProfile>('/me');
@@ -34,7 +40,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             logout();
           } else {
             setUser(res.data);
-            localStorage.setItem('patient_user', JSON.stringify(res.data));
+            setPatientUser(res.data);
           }
         } catch {
           logout();
@@ -57,15 +63,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       role: data.role,
     };
     setUser(profile);
-    localStorage.setItem('patient_token', data.accessToken);
-    localStorage.setItem('patient_user', JSON.stringify(profile));
+    setPatientSession(data.accessToken, profile);
   };
 
   const logout = () => {
     setToken(null);
     setUser(null);
-    localStorage.removeItem('patient_token');
-    localStorage.removeItem('patient_user');
+    clearPatientSession();
     queryClient?.clear();
   };
 

@@ -45,13 +45,16 @@ describe('Staff Web', () => {
   beforeEach(() => {
     staffApiMock.reset();
     localStorage.clear();
+    sessionStorage.clear();
   });
 
   it('S04b: clears local token and informs user when RoomAccount session is replaced', () => {
-    localStorage.setItem('token', 'old-room-token');
-    localStorage.setItem('user', '{"role":"RoomAccount"}');
+    sessionStorage.setItem('token', 'old-room-token');
+    sessionStorage.setItem('user', '{"role":"RoomAccount"}');
     renderStaff(<SessionReplacedPage />);
     expect(screen.getByText(/Phiên phòng máy đã bị thay thế/i)).toBeInTheDocument();
+    expect(sessionStorage.getItem('token')).toBeNull();
+    expect(sessionStorage.getItem('user')).toBeNull();
     expect(localStorage.getItem('token')).toBeNull();
   });
 

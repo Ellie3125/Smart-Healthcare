@@ -5,6 +5,7 @@ import { LogOut, Menu, X } from 'lucide-react';
 import { apiClient } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
 import { createStaffRealtimeConnection } from '../shared/lib/signalr';
+import { getStaffToken } from '../shared/lib/authStorage';
 import { onRoomSessionReplaced } from '../shared/lib/http';
 import { BrandLogo, useToast } from '../shared/ui';
 import { ROLE_MENUS } from './menus';
@@ -51,7 +52,7 @@ export const StaffLayout: React.FC = () => {
 
     const conn = createStaffRealtimeConnection(
       '/hubs/staff',
-      () => localStorage.getItem('token'),
+      getStaffToken,
       ['NotificationReceived', 'QueueUpdated', 'SessionReplaced', 'AppointmentsUpdated'],
       {
         onReconnected: () => {

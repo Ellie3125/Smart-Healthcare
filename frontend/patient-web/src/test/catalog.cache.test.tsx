@@ -137,8 +137,8 @@ describe('Patient Web catalog query cache', () => {
       return { data: MOCK_RANKS };
     });
 
-    localStorage.setItem('patient_token', 'fake-patient-token');
-    localStorage.setItem(
+    sessionStorage.setItem('patient_token', 'fake-patient-token');
+    sessionStorage.setItem(
       'patient_user',
       JSON.stringify({ userId: 'u-patient-1', userName: 'nguyenvana', role: 'Patient' }),
     );
@@ -162,6 +162,7 @@ describe('Patient Web catalog query cache', () => {
     await waitFor(() => {
       expect(client.getQueryCache().getAll()).toHaveLength(0);
     });
+    expect(sessionStorage.getItem('patient_token')).toBeNull();
     expect(localStorage.getItem('patient_token')).toBeNull();
     view.unmount();
 

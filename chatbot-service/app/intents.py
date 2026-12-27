@@ -2,8 +2,8 @@
 
 Lỗi .NET (5xx, timeout, từ chối) → câu "chưa lấy được dữ liệu", State giữ nguyên để hỏi lại (BOT-06). Token hết hạn → SessionExpired
 lan ra ngoài để lượt trả 401 và web bệnh nhân đăng nhập lại.
-Đặt, đổi, hủy chưa thực thi được qua chatbot: cần đề nghị chờ xác nhận (E1, contract §4) mà .NET chưa có; chatbot liệt kê lịch và
-hướng dẫn thao tác trên web bệnh nhân. Chatbot không bao giờ tự gọi API hủy/đổi (BOT-05).
+Đặt, đổi, hủy: chatbot xác định đúng một việc rồi trả thẻ xác nhận (Proposal, contract §4). Web bệnh nhân gọi API .NET khi người dùng
+bấm nút; chatbot không bao giờ gọi API ghi và không coi câu "đồng ý" là lệnh (BOT-05).
 """
 
 from __future__ import annotations
@@ -13,10 +13,10 @@ from decimal import Decimal
 
 from app.backend import BackendError, BackendNotFound, SessionExpired
 from app.config_tables import Tables
-from app.router import Routed
-from app.schemas import ChatContext, ChatState, TurnOption, TurnResponse
+from app.router import ACTION_INTENT, Routed
+from app.schemas import ChatContext, ChatState, Proposal, TurnOption, TurnResponse
 from app.slots import VIETNAM, format_date
-from app.tools.models import AppointmentOut
+from app.tools.models import AppointmentOut, SlotOption
 from app.tools.read_tools import ReadTools
 
 MAX_OPTIONS = 5
@@ -29,10 +29,15 @@ class ToolIntentHandler:
         self._tools = tools
 
     async def handle(self, routed: Routed, ctx: ChatContext, state: ChatState, today: date) -> tuple[TurnResponse, ChatState]:
+        slots = routed.slots
         try:
+            if "reply" in slots:
+                return self._answer_card(slots["reply"], state)
+            if "pick" in slots:
+                return await self._pick(slots["pick"], ctx, state, today)
             match routed.intent:
                 case "SEARCH_SLOTS":
-                    return await self._search(routed.slots, ctx, today)
+                    return await self._search(slots, ctx, today)
                 case "VIEW_APPOINTMENTS":
                     return await self._appointments(ctx, today)
                 case "VIEW_TICKET":
@@ -42,11 +47,11 @@ class ToolIntentHandler:
                 case "VIEW_VISIT_HISTORY":
                     return await self._visits(ctx)
                 case "CANCEL":
-                    return await self._change(ctx, today, "CANCEL", "hủy lịch")
+                    return await self._cancel(slots, ctx, today)
                 case "RESCHEDULE":
-                    return await self._change(ctx, today, "RESCHEDULE", "đổi lịch")
-                case _:  # BOOK: chờ E1 (đề nghị chờ xác nhận)
-                    return TurnResponse(reply=self._t.template("tool_pending"), intent=routed.intent), _done(routed.intent)
+                    return await self._reschedule(slots, ctx, today)
+                case _:  # BOOK chỉ tới từ việc chọn trong danh sách (pick)
+                    raise ValueError(f"Intent {routed.intent} không có công cụ.")
         except SessionExpired:
             raise
         except BackendError:
@@ -69,29 +74,15 @@ class ToolIntentHandler:
                 {"intent": "SEARCH_SLOTS", "stage": "COLLECTING", "slots": kept, "missing_slots": ["service_date"]},
             )
 
-        doctors = await self._tools.search_doctors(ctx, service_date, specialty.name if specialty else None)
+        doctors = (await self._tools.search_doctors(ctx, service_date, specialty.name if specialty else None))[:MAX_OPTIONS]
         values = {"date": format_date(service_date), "specialty": where}
         state: ChatState = {"intent": "SEARCH_SLOTS", "stage": "DONE", "slots": slots}
         if not doctors:
             return TurnResponse(reply=self._t.template("slots_none", **values), intent="SEARCH_SLOTS"), state
-        options = [
-            TurnOption(
-                kind="Doctor",
-                doctor_id=d.doctor_id,
-                service_date=d.service_date,
-                label=" – ".join(
-                    part for part in (d.doctor_name, d.doctor_level, d.specialty_name, f"còn {d.remaining_hint} suất", _money(d.exam_fee, d.currency)) if part
-                ),
-            )
-            for d in doctors[:MAX_OPTIONS]
-        ]
-        facts = [
-            f"{i}. Tên: {d.doctor_name} | Cấp bậc: {d.doctor_level or 'không rõ'} | Khoa: {d.specialty_name or 'không rõ'}"
-            f" | Còn: {d.remaining_hint} suất | Phí: {_money(d.exam_fee, d.currency)}"
-            for i, d in enumerate(doctors[:MAX_OPTIONS], start=1)
-        ]
+        options = [_doctor_option(d, _doctor_card(d)) for d in doctors]
+        state["choices"] = _choices(options)
         return (
-            TurnResponse(reply=self._t.template("slots_found", **values), intent="SEARCH_SLOTS", options=options, facts=facts),
+            TurnResponse(reply=self._t.template("slots_found", **values), intent="SEARCH_SLOTS", options=options, facts=_doctor_facts(doctors)),
             state,
         )
 
@@ -165,25 +156,111 @@ class ToolIntentHandler:
         reply = "\n".join([self._t.template("visits_header"), *lines, self._t.template("visits_hint")])
         return TurnResponse(reply=reply, intent="VIEW_VISIT_HISTORY"), _done("VIEW_VISIT_HISTORY")
 
-    async def _change(self, ctx: ChatContext, today: date, intent: str, action: str) -> tuple[TurnResponse, ChatState]:
-        changeable = [a for a in _upcoming(await self._tools.list_my_appointments(ctx), today) if a.changeable]
+    async def _cancel(self, slots: dict, ctx: ChatContext, today: date) -> tuple[TurnResponse, ChatState]:
+        changeable = await self._changeable(ctx, today)
         if not changeable:
-            return TurnResponse(reply=self._t.template("change_none", action=action), intent=intent), _done(intent)
+            return TurnResponse(reply=self._t.template("change_none", action="hủy lịch"), intent="CANCEL"), _done("CANCEL")
+        chosen = _matching(changeable, slots.get("appointment_number"), slots.get("from_date") or slots.get("date"))
+        if len(chosen) == 1:
+            return self._card(_cancel_card(chosen[0]), [])
+        return self._which_appointment(chosen, changeable, "CANCEL", "hủy lịch", {})
+
+    async def _reschedule(self, slots: dict, ctx: ChatContext, today: date) -> tuple[TurnResponse, ChatState]:
+        changeable = await self._changeable(ctx, today)
+        if not changeable:
+            return TurnResponse(reply=self._t.template("change_none", action="đổi lịch"), intent="RESCHEDULE"), _done("RESCHEDULE")
+        source, target = slots.get("from_date"), slots.get("service_date")
+        if "date" in slots:  # "đổi lịch thứ sáu": là ngày của lịch nếu có lịch ngày đó, không thì là ngày muốn đổi sang
+            if "appointment_number" not in slots and _matching(changeable, None, slots["date"]):
+                source = slots["date"]
+            else:
+                target = slots["date"]
+
+        chosen = _matching(changeable, slots.get("appointment_number"), source)
+        kept = {"service_date": target} if target else {}
+        if len(chosen) != 1:
+            return self._which_appointment(chosen, changeable, "RESCHEDULE", "đổi lịch", kept)
+
+        old = chosen[0]
+        waiting: ChatState = {
+            "intent": "RESCHEDULE", "stage": "COLLECTING", "slots": {"appointment_number": old.appointment_number}, "missing_slots": ["service_date"],
+        }
+        if target is None:
+            reply = self._t.template("reschedule_ask_date", number=old.appointment_number, date=format_date(old.service_date))
+            return TurnResponse(reply=reply, intent="RESCHEDULE"), waiting
+        service_date = date.fromisoformat(target)
+        if service_date < today:
+            return TurnResponse(reply=self._t.template("past_date", date=format_date(service_date)), intent="RESCHEDULE"), waiting
+
+        # Chỉ đổi được trong cùng mức phí (Phạm vi §6.1); .NET kiểm lại khi thực hiện. Bác sĩ đang khám đứng đầu.
+        doctors = [
+            d for d in await self._tools.search_doctors(ctx, service_date)
+            if d.exam_fee == old.fee and (d.doctor_id, d.service_date) != (old.doctor_id, old.service_date)
+        ]
+        doctors = sorted(doctors, key=lambda d: d.doctor_id != old.doctor_id)[:MAX_OPTIONS]
+        values = {"date": format_date(service_date), "number": old.appointment_number}
+        if not doctors:
+            return TurnResponse(reply=self._t.template("reschedule_no_doctor", **values), intent="RESCHEDULE"), waiting
+        options = [_doctor_option(d, _doctor_card(d, old)) for d in doctors]
+        waiting["choices"] = _choices(options)
+        return (
+            TurnResponse(reply=self._t.template("reschedule_options", **values), intent="RESCHEDULE", options=options, facts=_doctor_facts(doctors)),
+            waiting,
+        )
+
+    async def _changeable(self, ctx: ChatContext, today: date) -> list[AppointmentOut]:
+        return [a for a in _upcoming(await self._tools.list_my_appointments(ctx), today) if a.changeable]
+
+    def _which_appointment(self, chosen: list[AppointmentOut], changeable: list[AppointmentOut], intent: str, action: str,
+                           slots: dict) -> tuple[TurnResponse, ChatState]:
+        shown = (chosen or changeable)[:MAX_OPTIONS]
+        options = [self._appointment_option(a) for a in shown]
+        # Hủy: chọn xong là có thẻ. Đổi: còn phải chọn bác sĩ và ngày, nên chỉ nhớ mã lịch.
+        choices = _choices(options) if intent == "CANCEL" else [
+            {"action": "Reschedule", "appointment_number": a.appointment_number} for a in shown
+        ]
         return (
             TurnResponse(
-                reply=self._t.template("change_manual", action=action),
-                intent=intent,
-                options=[self._appointment_option(a) for a in changeable[:MAX_OPTIONS]],
-                facts=[self._appointment_fact(i, a) for i, a in enumerate(changeable[:MAX_OPTIONS], start=1)],
+                reply=self._t.template("change_pick" if chosen else "change_not_found", action=action),
+                intent=intent,  # type: ignore[arg-type]
+                options=options,
+                facts=[self._appointment_fact(i, a) for i, a in enumerate(shown, start=1)],
             ),
-            _done(intent),
+            {"intent": intent, "stage": "COLLECTING", "slots": slots, "missing_slots": ["appointment"], "choices": choices},  # type: ignore[typeddict-item]
         )
+
+    async def _pick(self, number: int, ctx: ChatContext, state: ChatState, today: date) -> tuple[TurnResponse, ChatState]:
+        choices = state.get("choices") or []
+        if not 1 <= number <= len(choices):
+            intent = ACTION_INTENT[choices[0]["action"]]
+            return TurnResponse(reply=self._t.template("pick_out_of_range", count=str(len(choices))), intent=intent), state
+        choice = choices[number - 1]
+        if "doctor_id" in choice:
+            return self._card(Proposal.model_validate(choice), choices)
+        slots = (state.get("slots") or {}) | {"appointment_number": choice["appointment_number"]}
+        return await self._reschedule(slots, ctx, today)
+
+    def _card(self, proposal: Proposal, choices: list[dict]) -> tuple[TurnResponse, ChatState]:
+        """Hiện thẻ. Giữ danh sách để bệnh nhân còn đổi ý bằng "chọn 1"."""
+        intent = ACTION_INTENT[proposal.action]
+        return (
+            TurnResponse(reply=self._t.template("proposal_ready"), intent=intent, proposal=proposal, facts=[f"- {proposal.summary}"]),
+            {"intent": intent, "stage": "AWAITING_CONFIRMATION", "choices": choices},
+        )
+
+    def _answer_card(self, reply: str, state: ChatState) -> tuple[TurnResponse, ChatState]:
+        """Bệnh nhân gõ "đồng ý" hoặc "thôi" khi có thẻ: không gọi gì, chỉ nhắc bấm nút hoặc bỏ bước chờ."""
+        intent = state["intent"]
+        if reply == "confirm":
+            return TurnResponse(reply=self._t.template("proposal_press_button"), intent=intent), state
+        return TurnResponse(reply=self._t.template("proposal_dropped"), intent=intent), {"intent": intent, "stage": "ABORTED"}
 
     def _appointment_option(self, a: AppointmentOut) -> TurnOption:
         label = " – ".join(
             part for part in (a.appointment_number, format_date(a.service_date), a.doctor_name, self._status(a.status)) if part
         )
-        return TurnOption(kind="Appointment", appointment_id=a.appointment_id, service_date=a.service_date, label=label)
+        return TurnOption(kind="Appointment", appointment_id=a.appointment_id, service_date=a.service_date, label=label,
+                          proposal=_cancel_card(a) if a.changeable else None)
 
     def _appointment_fact(self, index: int, a: AppointmentOut) -> str:
         return (
@@ -198,6 +275,52 @@ class ToolIntentHandler:
 def _upcoming(appointments: list[AppointmentOut], today: date) -> list[AppointmentOut]:
     """Lịch còn hiệu lực từ hôm nay trở đi, gần nhất trước."""
     return sorted((a for a in appointments if a.is_active and a.service_date >= today), key=lambda a: a.service_date)
+
+
+def _matching(appointments: list[AppointmentOut], number: str | None, day: str | None) -> list[AppointmentOut]:
+    """Lịch khớp mã (ưu tiên) hoặc ngày; không nêu gì thì mọi lịch."""
+    if number:
+        return [a for a in appointments if a.appointment_number == number]
+    return [a for a in appointments if day is None or a.service_date.isoformat() == day]
+
+
+def _doctor_card(d: SlotOption, old: AppointmentOut | None = None) -> Proposal:
+    fee = _money(d.exam_fee, d.currency)
+    where = f"{d.doctor_name} ngày {format_date(d.service_date)}"
+    return Proposal(
+        action="Reschedule" if old else "Book",
+        summary=f"Đổi lịch {old.appointment_number} ({format_date(old.service_date)}) sang {where}, giữ nguyên phí {fee}."
+        if old else f"Đặt lịch khám {where}, phí khám {fee}.",
+        doctor_id=d.doctor_id, doctor_name=d.doctor_name, doctor_rank_name=d.doctor_level, specialty_name=d.specialty_name,
+        service_date=d.service_date, fee=int(d.exam_fee), currency=d.currency,
+        appointment_id=old.appointment_id if old else None, appointment_number=old.appointment_number if old else None,
+    )
+
+
+def _cancel_card(a: AppointmentOut) -> Proposal:
+    return Proposal(
+        action="Cancel", summary=f"Hủy lịch {a.appointment_number}: {a.doctor_name or 'bác sĩ'}, ngày {format_date(a.service_date)}.",
+        doctor_id=a.doctor_id, doctor_name=a.doctor_name, service_date=a.service_date, fee=int(a.fee), currency=a.currency,
+        appointment_id=a.appointment_id, appointment_number=a.appointment_number,
+    )
+
+
+def _doctor_option(d: SlotOption, card: Proposal) -> TurnOption:
+    parts = (d.doctor_name, d.doctor_level, d.specialty_name, f"còn {d.remaining_hint} suất", _money(d.exam_fee, d.currency))
+    return TurnOption(kind="Doctor", doctor_id=d.doctor_id, service_date=d.service_date, appointment_id=card.appointment_id,
+                      label=" – ".join(p for p in parts if p), proposal=card)
+
+
+def _doctor_facts(doctors: list[SlotOption]) -> list[str]:
+    return [
+        f"{i}. Tên: {d.doctor_name} | Cấp bậc: {d.doctor_level or 'không rõ'} | Khoa: {d.specialty_name or 'không rõ'}"
+        f" | Còn: {d.remaining_hint} suất | Phí: {_money(d.exam_fee, d.currency)}"
+        for i, d in enumerate(doctors, start=1)
+    ]
+
+
+def _choices(options: list[TurnOption]) -> list[dict]:
+    return [o.proposal.model_dump(mode="json") for o in options if o.proposal]
 
 
 def _done(intent: str) -> ChatState:

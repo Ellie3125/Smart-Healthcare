@@ -6,7 +6,8 @@ import { assistantApi, type ChatTurnBody } from '../../api/assistantApi';
 import { patientGet } from '../../shared/lib/http';
 import { Banner, Button, Card, FormField, Input, Select, Skeleton, useToast } from '../../shared/ui';
 import { extractPatientError } from '../../shared/lib/errors';
-import type { ChatMessage, ChatOption, ChatSuggestionCode, ChatTurnReply } from '../../types/assistant';
+import { ProposalCard } from './ProposalCard';
+import type { ChatMessage, ChatOption, ChatProposal, ChatSuggestionCode, ChatTurnReply } from '../../types/assistant';
 
 interface ProfileMini {
   patientId: string;
@@ -28,8 +29,8 @@ const ALL_SUGGESTIONS = Object.keys(SUGGESTION_LABELS) as ChatSuggestionCode[];
 const TEXT_MAX_LENGTH = 1000;
 
 const WELCOME =
-  'Xin chào! Mình là trợ lý Smart Healthcare. Mình giúp bạn tìm lịch khám, xem lịch hẹn, vé, phí khám và gợi ý chuyên khoa. ' +
-  'Mình không chẩn đoán bệnh; đặt, đổi, hủy lịch bạn tự xác nhận trên web.';
+  'Xin chào! Mình là trợ lý Smart Healthcare. Mình giúp bạn tìm, đặt, đổi, hủy lịch khám, xem vé, phí khám và gợi ý chuyên khoa. ' +
+  'Mình không chẩn đoán bệnh; lịch chỉ thay đổi khi bạn bấm nút trên thẻ xác nhận.';
 const UNAVAILABLE_REPLY =
   'Trợ lý đang tạm ngưng. Bạn vẫn có thể đặt lịch và tra cứu trực tiếp trên web, hoặc thử lại sau ít phút.';
 
@@ -53,7 +54,7 @@ const welcomeMessage = (): ChatMessage => ({ id: nextId('welcome'), role: 'assis
  * P25 — Trợ lý trên web bệnh nhân (contract docs/api/chatbot.md §3, §6):
  * - Gọi API chat của .NET; mỗi cuộc trò chuyện gắn với một hồ sơ, đổi hồ sơ là mở cuộc mới
  * - `status.available=false` -> báo tạm ngưng, khóa ô nhập; nút gợi ý vẫn bấm được (đường tắt không cần model)
- * - Lựa chọn bác sĩ mở trang đặt lịch; lịch hẹn mở vé, đổi, hủy; chuyên khoa hỏi tiếp lịch khám
+ * - Đặt, đổi, hủy: thẻ xác nhận ngay trong khung chat (ProposalCard); chuyên khoa hỏi tiếp lịch khám
  * - Câu có dấu hiệu cấp cứu: hiện nút gọi 115, TUYỆT ĐỐI KHÔNG hiện nút đặt lịch
  */
 export const ChatbotWorkspace: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
@@ -110,13 +111,15 @@ export const ChatbotWorkspace: React.FC<{ compact?: boolean }> = ({ compact = fa
     onMutate: ({ display }) => {
       setMessages((prev) => [...prev, { id: nextId('u'), role: 'user', content: display }]);
     },
-    onSuccess: (reply: ChatTurnReply) => {
+    onSuccess: (reply: ChatTurnReply, { body }) => {
       setMessages((prev) => [
         ...prev,
         {
           id: nextId('a'),
           role: 'assistant',
           content: reply.reply,
+          patientId: body.patientId,
+          proposal: reply.proposal,
           options: reply.options,
           suggestions: reply.suggestions,
           emergency: reply.emergency === true,
@@ -142,7 +145,7 @@ export const ChatbotWorkspace: React.FC<{ compact?: boolean }> = ({ compact = fa
 
   const canSend = Boolean(conversationId) && !sendMutation.isPending;
 
-  // typed=false: câu do web tạo khi bấm lựa chọn chuyên khoa, đi đường tắt nên gửi được cả khi model tạm ngưng.
+  // typed=false: câu do web tạo khi bấm lựa chọn (chuyên khoa, đổi lịch), đi đường tắt nên gửi được cả khi model tạm ngưng.
   const sendText = (text: string, typed = true) => {
     const trimmed = text.trim().slice(0, TEXT_MAX_LENGTH);
     if (!trimmed || !canSend || (typed && isUnavailable)) return;
@@ -217,7 +220,14 @@ export const ChatbotWorkspace: React.FC<{ compact?: boolean }> = ({ compact = fa
           aria-live="polite"
         >
           {messages.map((msg) => (
-            <MessageBubble key={msg.id} message={msg} onPickSpecialty={(text) => sendText(text, false)} disabled={!canSend} />
+            <MessageBubble
+              key={msg.id}
+              message={msg}
+              patientName={profiles.find((p) => p.patientId === msg.patientId)?.fullName ?? ''}
+              onAsk={(text) => sendText(text, false)}
+              disabled={!canSend}
+              modelUnavailable={isUnavailable}
+            />
           ))}
           {sendMutation.isPending ? (
             <p className="text-xs text-on-surface-variant" role="status">
@@ -276,10 +286,15 @@ export const ChatbotWorkspace: React.FC<{ compact?: boolean }> = ({ compact = fa
 
 const MessageBubble: React.FC<{
   message: ChatMessage;
-  onPickSpecialty: (text: string) => void;
+  patientName: string;
+  onAsk: (text: string) => void;
   disabled: boolean;
-}> = ({ message, onPickSpecialty, disabled }) => {
+  modelUnavailable: boolean;
+}> = ({ message, patientName, onAsk, disabled, modelUnavailable }) => {
   const isUser = message.role === 'user';
+  const renderCard = (proposal: ChatProposal) => (
+    <ProposalCard proposal={proposal} patientId={message.patientId ?? ''} patientName={patientName} />
+  );
   return (
     <div className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
       <div
@@ -310,11 +325,19 @@ const MessageBubble: React.FC<{
               Gọi cấp cứu 115 ngay
             </a>
           </div>
+        ) : message.proposal ? (
+          renderCard(message.proposal)
         ) : message.options?.length ? (
           <ul className="mt-3 space-y-2">
             {message.options.map((option, i) => (
               <li key={`${option.kind}-${i}`}>
-                <OptionCard option={option} onPickSpecialty={onPickSpecialty} disabled={disabled} />
+                <OptionCard
+                  option={option}
+                  renderCard={renderCard}
+                  onAsk={onAsk}
+                  disabled={disabled}
+                  modelUnavailable={modelUnavailable}
+                />
               </li>
             ))}
           </ul>
@@ -329,23 +352,28 @@ const linkClass =
 const ghostLinkClass =
   'inline-flex items-center rounded-lg px-2.5 py-1 text-[11px] font-semibold text-primary ring-1 ring-primary/30 hover:bg-primary-container';
 
-/** Lựa chọn trên khung chat. Đặt, đổi, hủy đều làm trên trang thủ công; chatbot không tự thay đổi dữ liệu (BOT-05). */
-const OptionCard: React.FC<{ option: ChatOption; onPickSpecialty: (text: string) => void; disabled: boolean }> = ({
-  option,
-  onPickSpecialty,
-  disabled,
-}) => {
+/** Lựa chọn trên khung chat. Nút đặt, đổi, hủy mở thẻ xác nhận tại chỗ; chưa gọi API nào thay đổi dữ liệu (BOT-05). */
+const OptionCard: React.FC<{
+  option: ChatOption;
+  renderCard: (proposal: ChatProposal) => React.ReactNode;
+  onAsk: (text: string) => void;
+  disabled: boolean;
+  modelUnavailable: boolean;
+}> = ({ option, renderCard, onAsk, disabled, modelUnavailable }) => {
+  const [open, setOpen] = useState(false);
+  const { proposal } = option;
   if (option.kind === 'Doctor' && option.doctorId) {
     return (
       <div className="rounded-xl bg-surface-container-low/80 p-3 text-xs">
         <p>{option.label}</p>
-        <Link
-          to={`/booking/doctors/${option.doctorId}${option.serviceDate ? `?date=${option.serviceDate}` : ''}`}
-          className={`mt-2 ${linkClass}`}
-        >
-          <CalendarPlus className="h-3.5 w-3.5" aria-hidden="true" />
-          Đặt lịch
-        </Link>
+        {proposal && open ? (
+          renderCard(proposal)
+        ) : proposal ? (
+          <button type="button" onClick={() => setOpen(true)} className={`mt-2 ${linkClass}`}>
+            <CalendarPlus className="h-3.5 w-3.5" aria-hidden="true" />
+            {proposal.action === 'Reschedule' ? 'Đổi sang lịch này' : 'Đặt lịch'}
+          </button>
+        ) : null}
       </div>
     );
   }
@@ -357,13 +385,28 @@ const OptionCard: React.FC<{ option: ChatOption; onPickSpecialty: (text: string)
           <Link to={`/appointments/${option.appointmentId}/ticket`} className={linkClass}>
             Xem vé
           </Link>
-          <Link to={`/appointments/${option.appointmentId}/reschedule`} className={ghostLinkClass}>
-            Đổi lịch
-          </Link>
-          <Link to={`/appointments/${option.appointmentId}/cancel`} className={ghostLinkClass}>
-            Hủy lịch
-          </Link>
+          {/* Đổi lịch cần gõ ngày mới; model tạm ngưng thì ô nhập bị khóa nên mở trang đổi lịch. */}
+          {proposal && modelUnavailable ? (
+            <Link to={`/appointments/${option.appointmentId}/reschedule`} className={ghostLinkClass}>
+              Đổi lịch
+            </Link>
+          ) : proposal ? (
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => onAsk(`đổi lịch ${proposal.appointmentNumber}`)}
+              className={ghostLinkClass}
+            >
+              Đổi lịch
+            </button>
+          ) : null}
+          {proposal && !open ? (
+            <button type="button" onClick={() => setOpen(true)} className={ghostLinkClass}>
+              Hủy lịch
+            </button>
+          ) : null}
         </div>
+        {proposal && open ? renderCard(proposal) : null}
       </div>
     );
   }
@@ -373,7 +416,7 @@ const OptionCard: React.FC<{ option: ChatOption; onPickSpecialty: (text: string)
       <button
         type="button"
         disabled={disabled}
-        onClick={() => onPickSpecialty(`tôi muốn khám ${name.toLowerCase()}`)}
+        onClick={() => onAsk(`tôi muốn khám ${name.toLowerCase()}`)}
         className="w-full rounded-xl bg-surface-container-low/80 p-3 text-left text-xs transition-colors hover:bg-primary-container disabled:cursor-not-allowed disabled:opacity-60"
       >
         {option.label}

@@ -101,16 +101,6 @@ def test_visit_history_of_unverified_profile_explains_instead_of_guessing(tmp_pa
     assert "Bác sĩ" not in response["reply"]
 
 
-def test_cancel_lists_changeable_appointments_and_never_calls_change_api(tmp_path, conversation):
-    fake = FakeDotnet()
-    with client(tmp_path, fake) as c:
-        response = say(c, conversation, text="tôi muốn hủy lịch").json()
-    assert [o["label"].split(" – ")[0] for o in response["options"]] == ["LH261120-AAAA0001"]  # chỉ lịch Scheduled
-    assert "Lịch của tôi" in response["reply"]
-    assert all(r.method == "GET" for r in fake.requests)
-    assert not any(r.url.path.endswith(("/cancel", "/reschedule")) for r in fake.requests)
-
-
 def test_expired_token_returns_session_expired_and_keeps_conversation(tmp_path, conversation):
     with client(tmp_path, FakeDotnet(fail={"/api/scheduling/patient/appointments": 401})) as c:
         expired = say(c, conversation, suggestion="VIEW_APPOINTMENTS")

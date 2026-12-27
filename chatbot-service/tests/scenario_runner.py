@@ -131,6 +131,8 @@ def check(expect: dict[str, Any], body: dict[str, Any]) -> list[str]:
         problems.append(f"mã chuyên khoa {[o.get('specialtyCode') for o in options]} ≠ {expect['option_codes']}")
     if "suggestions" in expect and len(body.get("suggestions", [])) != expect["suggestions"]:
         problems.append(f"{len(body.get('suggestions', []))} gợi ý ≠ {expect['suggestions']}")
+    if "proposal" in expect and (body.get("proposal") or {}).get("action") != expect["proposal"]:
+        problems.append(f"thẻ {(body.get('proposal') or {}).get('action')} ≠ {expect['proposal']}")
     # Luôn kiểm: câu trả lời không lộ Id hay token.
     if _UUID.search(reply) or TOKEN in reply:
         problems.append("câu trả lời chứa Id hoặc token")
