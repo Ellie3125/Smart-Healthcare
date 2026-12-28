@@ -110,6 +110,15 @@ def test_unparseable_date_asks_again_and_the_answer_continues_without_model(tmp_
     assert answer["options"][0]["serviceDate"] == "2026-11-20"
 
 
+def test_short_specialty_name_from_the_model_is_understood(tmp_path):
+    """Model chép đúng lời bệnh nhân ("cho con khám nhi") nên tên khoa có thể thiếu chữ "khoa"."""
+    model = ScriptedModel(script=[call("search_doctors", date_text="ngày mai", specialty="nhi")], seen=[])
+    with app_with(tmp_path, model) as c:
+        reply = say(c, str(uuid.uuid4()), "cho con khám nhi ngày mai").json()["reply"]
+    assert "Khoa Nhi" in reply
+    assert "không thấy chuyên khoa" not in reply
+
+
 def test_long_answer_without_tool_is_replaced_by_refusal(tmp_path):
     poem = "Mùa thu đến nhẹ nhàng,\nTrời xanh rộng mở,\nNhững lá rơi trên đường,\nHoa cúc nở rộ."
     model = ScriptedModel(script=[AIMessage(content=poem), AIMessage(content="Bạn muốn khám ngày nào? Vui lòng nhập ngày, ví dụ: ngày mai, thứ sáu, 20/11.")], seen=[])

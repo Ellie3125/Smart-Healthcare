@@ -61,7 +61,8 @@ def build_tools(tables: Tables, handler: ToolIntentHandler) -> list:
         slots: dict = {}
         note = ""
         if specialty:
-            code = match_specialty_name(tables, specialty)
+            # "nhi" chỉ nhận ở đây, không khai làm từ khóa chung: câu gõ không dấu "hom nao nhi" (nhỉ) sẽ bị hiểu thành Khoa Nhi.
+            code = match_specialty_name(tables, specialty) or match_specialty_name(tables, f"khoa {specialty}")
             if code is None:
                 # Không tự chọn khoa thay bệnh nhân: tìm mọi khoa và nói rõ.
                 note = "Mình không thấy chuyên khoa bạn nhắc trong danh mục nhận đặt lịch, nên tìm ở mọi khoa."
