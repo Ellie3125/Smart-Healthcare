@@ -32,6 +32,7 @@ Intent = Literal[
     "VIEW_TICKET",
     "VIEW_EXAM_PAYMENT",
     "VIEW_VISIT_HISTORY",
+    "HOSPITAL_INFO",
     "SUGGEST_SPECIALTY",
     "OUT_OF_SCOPE",
     "EMERGENCY",
@@ -75,6 +76,7 @@ class TurnScratch:
     token hết hạn. Model chỉ nhận bản rút gọn không có Id (contract §7)."""
 
     today: date | None = None
+    text: str = ""  # câu gốc của bệnh nhân, để tra cứu quy định; không ghi log
     options: list[TurnOption] = field(default_factory=list)
     intents: list[str] = field(default_factory=list)
     replies: list[str] = field(default_factory=list)  # câu trả lời theo mẫu của công cụ (return_direct)

@@ -61,7 +61,7 @@ class TurnService:
             access_token=access_token,
             message_id=str(request.message_id),
             locale=request.locale,
-            turn=TurnScratch(today=today),
+            turn=TurnScratch(today=today, text=request.text or ""),
         )
         async with self._store.turn(context.conversation_id, context.user_id, context.patient_id, now) as conversation:
             routed = route(self._tables, conversation.state, request.text, request.suggestion, today)
