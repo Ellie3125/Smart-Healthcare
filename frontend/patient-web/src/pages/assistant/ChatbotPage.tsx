@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, Bot, CalendarPlus, PhoneCall, RotateCcw, Send, Sparkles } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, Bot, CalendarPlus, PhoneCall, RotateCcw } from 'lucide-react';
 import { assistantApi, type ChatTurnBody } from '../../api/assistantApi';
 import { patientGet } from '../../shared/lib/http';
-import { Banner, Button, Card, FormField, Input, Select, Skeleton, useToast } from '../../shared/ui';
+import { Banner, Button, Select, Skeleton, useToast } from '../../shared/ui';
 import { extractPatientError } from '../../shared/lib/errors';
 import { loadChat, saveChat, withResult } from './chatStorage';
 import { ProposalCard } from './ProposalCard';
@@ -69,6 +69,8 @@ export const ChatbotWorkspace: React.FC<{ compact?: boolean }> = ({ compact = fa
   const shownConversationId = useRef(saved?.conversation.conversationId);
   const keepMessages = useRef(false); // cuộc cũ hết hạn phía máy chủ: mở cuộc mới nhưng giữ nội dung đang hiện
   const scrollRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const [atBottom, setAtBottom] = useState(true);
 
   const statusQuery = useQuery({
     queryKey: ['patient', 'chat-status'],
@@ -114,10 +116,24 @@ export const ChatbotWorkspace: React.FC<{ compact?: boolean }> = ({ compact = fa
     if (stored) saveChat({ ...stored, messages: withResult(stored.messages, messageId, proposal, result) });
   };
 
-  useEffect(() => {
+  const loading = conversationQuery.isLoading || profilesQuery.isLoading;
+  const scrollToBottom = () => {
     const box = scrollRef.current;
     if (box) box.scrollTop = box.scrollHeight;
-  }, [messages]);
+  };
+  const isNewChat = !compact && messages.every((m) => m.id.startsWith('welcome'));
+  // `loading`: quay lại trang thì khung chat chỉ có sau khi tải xong hồ sơ.
+  useEffect(() => {
+    if (!isNewChat) scrollToBottom();
+  }, [messages, loading, isNewChat]);
+
+  // Ô nhập cao dần theo nội dung.
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!input) return;
+    input.style.height = 'auto';
+    input.style.height = `${Math.min(input.scrollHeight, 160)}px`;
+  }, [inputText]);
 
   const isUnavailable = statusQuery.data?.available === false;
 
@@ -181,7 +197,10 @@ export const ChatbotWorkspace: React.FC<{ compact?: boolean }> = ({ compact = fa
   };
 
   const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant');
-  const chips = lastAssistant?.suggestions?.length ? lastAssistant.suggestions : ALL_SUGGESTIONS;
+  // Vừa cảnh báo cấp cứu: không mời đặt lịch.
+  const chips = (lastAssistant?.suggestions?.length ? lastAssistant.suggestions : ALL_SUGGESTIONS).filter(
+    (code) => !(lastAssistant?.emergency && code === 'SEARCH_SLOTS'),
+  );
 
   if (profilesQuery.isSuccess && profiles.length === 0) {
     return (
@@ -191,30 +210,47 @@ export const ChatbotWorkspace: React.FC<{ compact?: boolean }> = ({ compact = fa
     );
   }
 
-  return (
-    <div className="flex flex-col gap-4">
-      {isUnavailable ? (
-        <Banner tone="warning" title="Trợ lý ảo tạm thời ngưng phục vụ">
-          Trợ lý chỉ trả lời các nút gợi ý bên dưới. Bạn vẫn có thể đặt lịch trực tiếp qua danh sách bác sĩ.
-        </Banner>
-      ) : null}
+  const column = compact ? '' : 'mx-auto w-full max-w-5xl px-4 sm:px-6';
 
-      <div className="flex flex-wrap items-end gap-2">
+  const suggestionButtons = (
+    <div className={`flex gap-2 p-0.5 ${isNewChat ? 'flex-wrap justify-center' : compact ? 'flex-wrap' : 'overflow-x-auto sm:flex-wrap'}`}>
+      {chips.map((code) => (
+        <button
+          key={code}
+          type="button"
+          disabled={!canSend}
+          onClick={() => sendSuggestion(code)}
+          className="shrink-0 rounded-full bg-surface-container-lowest px-3.5 py-2 text-xs font-medium text-on-surface ring-1 ring-outline-variant/40 transition-colors hover:bg-surface-container-low hover:text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {SUGGESTION_LABELS[code] ?? code}
+        </button>
+      ))}
+    </div>
+  );
+
+  return (
+    <div className={compact ? 'flex flex-col gap-3' : 'flex min-h-0 flex-1 flex-col'}>
+      <div className={`flex flex-wrap items-center gap-2 ${compact ? '' : 'border-b border-outline-variant/20 px-4 py-2.5 sm:px-6'}`}>
+        {compact ? null : (
+          <h1 className="sr-only sm:not-sr-only sm:mr-auto sm:flex sm:items-center sm:gap-2 sm:text-base sm:font-semibold sm:text-on-surface">
+            <Bot className="h-5 w-5 text-primary" aria-hidden="true" />
+            Trợ lý hỗ trợ khám bệnh
+          </h1>
+        )}
         {profiles.length > 1 ? (
-          <div className="min-w-[200px] flex-1">
-            <FormField label="Hỏi cho hồ sơ">
-              {(props) => (
-                <Select
-                  {...props}
-                  value={activeProfileId}
-                  onChange={(e) => {
-                    setSelectedProfileId(e.target.value);
-                    setGeneration((g) => g + 1);
-                  }}
-                  options={profiles.map((p) => ({ value: p.patientId, label: `${p.fullName} (${p.relationship})` }))}
-                />
-              )}
-            </FormField>
+          <div className={`flex min-w-0 flex-1 items-center gap-2 ${compact ? '' : 'sm:flex-none'}`}>
+            <span className={`whitespace-nowrap text-sm text-on-surface-variant ${compact ? 'hidden' : 'hidden sm:inline'}`} aria-hidden="true">
+              Hỏi cho
+            </span>
+            <Select
+              aria-label="Hỏi cho hồ sơ"
+              value={activeProfileId}
+              onChange={(e) => {
+                setSelectedProfileId(e.target.value);
+                setGeneration((g) => g + 1);
+              }}
+              options={profiles.map((p) => ({ value: p.patientId, label: `${p.fullName} (${p.relationship})` }))}
+            />
           </div>
         ) : null}
         <Button
@@ -228,96 +264,125 @@ export const ChatbotWorkspace: React.FC<{ compact?: boolean }> = ({ compact = fa
         </Button>
       </div>
 
-      {conversationQuery.isError ? (
-        <Banner tone="danger" title="Không mở được cuộc trò chuyện">
-          {chatErrorMessage(conversationQuery.error).message}
-        </Banner>
-      ) : null}
-
-      {conversationQuery.isLoading || profilesQuery.isLoading ? (
-        <Skeleton rows={4} />
-      ) : (
-        <div
-          ref={scrollRef}
-          className={`space-y-3 overflow-y-auto rounded-2xl bg-surface-container-low/50 p-4 ${
-            compact ? 'max-h-80' : 'min-h-[380px] max-h-[540px]'
-          }`}
-          aria-live="polite"
-        >
-          {messages.map((msg) => (
-            <MessageBubble
-              key={msg.id}
-              message={msg}
-              patientName={profiles.find((p) => p.patientId === msg.patientId)?.fullName ?? ''}
-              onAsk={(text) => sendText(text, false)}
-              onDone={(proposal, result) => markDone(msg.id, proposal, result)}
-              disabled={!canSend}
-              modelUnavailable={isUnavailable}
-            />
-          ))}
-          {sendMutation.isPending ? (
-            <p className="text-xs text-on-surface-variant" role="status">
-              Trợ lý đang trả lời...
-            </p>
+      {isUnavailable || conversationQuery.isError ? (
+        <div className={`space-y-2 ${column} ${compact ? '' : 'pt-3'}`}>
+          {isUnavailable ? (
+            <Banner tone="warning" title="Trợ lý ảo tạm thời ngưng phục vụ">
+              Trợ lý chỉ trả lời các nút gợi ý bên dưới. Bạn vẫn có thể đặt lịch trực tiếp qua danh sách bác sĩ.
+            </Banner>
+          ) : null}
+          {conversationQuery.isError ? (
+            <Banner tone="danger" title="Không mở được cuộc trò chuyện">
+              {chatErrorMessage(conversationQuery.error).message}
+            </Banner>
           ) : null}
         </div>
-      )}
+      ) : null}
 
-      <div className="flex flex-wrap gap-2">
-        {chips.map((code) => (
+      <div className={`relative ${compact ? '' : 'min-h-0 flex-1'}`}>
+        <div
+          ref={scrollRef}
+          onScroll={(e) => {
+            const box = e.currentTarget;
+            setAtBottom(box.scrollHeight - box.scrollTop - box.clientHeight < 80);
+          }}
+          className={`overflow-y-auto overscroll-contain ${compact ? 'max-h-80' : 'h-full'}`}
+          aria-live="polite"
+        >
+          <div className={`${column} ${compact ? 'space-y-4' : 'space-y-7 py-6'} ${isNewChat ? 'flex min-h-full flex-col justify-center' : ''}`}>
+            {loading ? (
+              <Skeleton rows={4} />
+            ) : isNewChat ? (
+              <div className="space-y-6 text-center">
+                <h2 className="text-xl font-bold tracking-tight text-on-surface sm:text-3xl">Mình giúp gì được cho bạn?</h2>
+                <p className="mx-auto max-w-2xl text-sm leading-6 text-on-surface-variant sm:text-[15px] sm:leading-7">{messages[0]?.content}</p>
+                {suggestionButtons}
+              </div>
+            ) : (
+              messages.map((msg) => (
+                <MessageBubble
+                  key={msg.id}
+                  message={msg}
+                  compact={compact}
+                  patientName={profiles.find((p) => p.patientId === msg.patientId)?.fullName ?? ''}
+                  onAsk={(text) => sendText(text, false)}
+                  onDone={(proposal, result) => markDone(msg.id, proposal, result)}
+                  disabled={!canSend}
+                  modelUnavailable={isUnavailable}
+                />
+              ))
+            )}
+            {sendMutation.isPending ? (
+              <p className="text-sm text-on-surface-variant motion-safe:animate-pulse" role="status">
+                Trợ lý đang trả lời...
+              </p>
+            ) : null}
+          </div>
+        </div>
+        {!compact && !atBottom ? (
           <button
-            key={code}
             type="button"
-            disabled={!canSend}
-            onClick={() => sendSuggestion(code)}
-            className="inline-flex items-center gap-1.5 rounded-full bg-surface-container-lowest px-3.5 py-1.5 text-xs font-medium text-on-surface shadow-sm ring-1 ring-outline-variant/25 transition-colors hover:bg-surface-container-low hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
+            onClick={scrollToBottom}
+            aria-label="Xuống tin mới nhất"
+            className="absolute bottom-3 left-1/2 flex h-9 w-9 -translate-x-1/2 items-center justify-center rounded-full bg-surface-container-lowest text-primary shadow-md ring-1 ring-outline-variant/40 hover:bg-surface-container-low focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
-            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-            {SUGGESTION_LABELS[code] ?? code}
+            <ArrowDown className="h-4 w-4" aria-hidden="true" />
           </button>
-        ))}
+        ) : null}
       </div>
 
-      <form
-        className="flex gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          sendText(inputText);
-        }}
-      >
-        <label htmlFor={compact ? 'chat-input-widget' : 'chat-input-page'} className="sr-only">
-          Nhập triệu chứng hoặc câu hỏi
-        </label>
-        <Input
-          id={compact ? 'chat-input-widget' : 'chat-input-page'}
-          disabled={isUnavailable || !conversationId}
-          value={inputText}
-          maxLength={TEXT_MAX_LENGTH}
-          onChange={(e) => setInputText(e.target.value)}
-          placeholder={isUnavailable ? 'Trợ lý đang bảo trì...' : 'Mô tả triệu chứng hoặc hỏi lịch khám...'}
-        />
-        <Button
-          type="submit"
-          variant="primary"
-          disabled={isUnavailable || !inputText.trim() || !conversationId}
-          loading={sendMutation.isPending}
-          leftIcon={<Send className="h-4 w-4" />}
+      <div className={`space-y-2.5 ${column} ${compact ? '' : 'pb-4 pt-2'}`}>
+        {isNewChat ? null : suggestionButtons}
+        <form
+          className="flex items-end gap-2 rounded-[1.75rem] bg-surface-container-lowest p-2 pl-5 shadow-sm ring-1 ring-outline-variant/50 focus-within:ring-2 focus-within:ring-primary"
+          onSubmit={(e) => {
+            e.preventDefault();
+            sendText(inputText);
+          }}
         >
-          Gửi
-        </Button>
-      </form>
+          <label htmlFor={compact ? 'chat-input-widget' : 'chat-input-page'} className="sr-only">
+            Nhập triệu chứng hoặc câu hỏi
+          </label>
+          <textarea
+            ref={inputRef}
+            id={compact ? 'chat-input-widget' : 'chat-input-page'}
+            rows={1}
+            disabled={isUnavailable || !conversationId}
+            value={inputText}
+            maxLength={TEXT_MAX_LENGTH}
+            onChange={(e) => setInputText(e.target.value)}
+            onKeyDown={(e) => {
+              // isComposing: bộ gõ tiếng Việt đang ghép chữ, Enter lúc này chưa phải là gửi.
+              if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              sendText(inputText);
+            }}
+            placeholder={isUnavailable ? 'Trợ lý đang bảo trì...' : 'Mô tả triệu chứng hoặc hỏi lịch khám...'}
+            className={`min-w-0 flex-1 resize-none border-0 bg-transparent px-0 py-2 leading-6 text-on-surface outline-none placeholder:text-on-surface-variant focus:outline-none focus:ring-0 disabled:cursor-not-allowed ${compact ? 'text-sm' : 'text-base'}`}
+          />
+          <button
+            type="submit"
+            aria-label="Gửi"
+            disabled={isUnavailable || !inputText.trim() || !canSend}
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary text-white transition-colors hover:bg-[#005231] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <ArrowUp className="h-5 w-5" aria-hidden="true" />
+          </button>
+        </form>
+      </div>
     </div>
   );
 };
 
 const MessageBubble: React.FC<{
   message: ChatMessage;
+  compact: boolean;
   patientName: string;
   onAsk: (text: string) => void;
   onDone: (proposal: ChatProposal, result: string) => void;
   disabled: boolean;
   modelUnavailable: boolean;
-}> = ({ message, patientName, onAsk, onDone, disabled, modelUnavailable }) => {
+}> = ({ message, compact, patientName, onAsk, onDone, disabled, modelUnavailable }) => {
   const isUser = message.role === 'user';
   const renderCard = (proposal: ChatProposal) => (
     <ProposalCard
@@ -327,15 +392,26 @@ const MessageBubble: React.FC<{
       onDone={(result) => onDone(proposal, result)}
     />
   );
+  const textSize = compact ? 'text-sm' : 'text-[15px] leading-7';
+  if (isUser) {
+    return (
+      <div className="flex justify-end">
+        <p className={`max-w-[80%] whitespace-pre-wrap break-words rounded-3xl bg-primary px-4 py-2.5 text-white ${textSize}`}>
+          {message.content}
+        </p>
+      </div>
+    );
+  }
   return (
-    <div className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
+    <div className="flex gap-3">
+      {compact ? null : (
+        <span className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-container-low text-primary sm:flex" aria-hidden="true">
+          <Bot className="h-4 w-4" />
+        </span>
+      )}
       <div
-        className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm shadow-sm ${
-          isUser
-            ? 'rounded-tr-sm bg-primary text-white'
-            : message.emergency
-              ? 'rounded-tl-sm border-2 border-error bg-error-container text-[#93000a]'
-              : 'rounded-tl-sm bg-surface-container-lowest text-on-surface'
+        className={`min-w-0 flex-1 text-on-surface ${textSize} ${
+          message.emergency ? 'rounded-2xl border-2 border-error bg-error-container px-4 py-3 text-[#93000a]' : ''
         }`}
       >
         {message.emergency ? (
@@ -345,7 +421,7 @@ const MessageBubble: React.FC<{
           </div>
         ) : null}
 
-        <p className="whitespace-pre-wrap">{message.content}</p>
+        <p className="whitespace-pre-wrap break-words">{message.content}</p>
 
         {message.emergency ? (
           <div className="mt-3">
@@ -360,7 +436,7 @@ const MessageBubble: React.FC<{
         ) : message.proposal ? (
           renderCard(message.proposal)
         ) : message.options?.length ? (
-          <ul className="mt-3 space-y-2">
+          <ul className={`mt-3 grid items-start gap-2 ${compact ? '' : 'md:grid-cols-2'}`}>
             {message.options.map((option, i) => (
               <li key={`${option.kind}-${i}`}>
                 <OptionCard
@@ -380,9 +456,9 @@ const MessageBubble: React.FC<{
 };
 
 const linkClass =
-  'inline-flex items-center gap-1 rounded-lg bg-primary px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#005231]';
+  'inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#005231]';
 const ghostLinkClass =
-  'inline-flex items-center rounded-lg px-2.5 py-1 text-[11px] font-semibold text-primary ring-1 ring-primary/30 hover:bg-primary-container';
+  'inline-flex items-center rounded-lg px-3 py-1.5 text-xs font-semibold text-primary ring-1 ring-primary/30 hover:bg-primary-container';
 
 /** Lựa chọn trên khung chat. Nút đặt, đổi, hủy mở thẻ xác nhận tại chỗ; chưa gọi API nào thay đổi dữ liệu (BOT-05). */
 const OptionCard: React.FC<{
@@ -396,7 +472,7 @@ const OptionCard: React.FC<{
   const [open, setOpen] = useState(Boolean(proposal?.result)); // thẻ đã thực hiện: hiện lại kết quả
   if (option.kind === 'Doctor' && option.doctorId) {
     return (
-      <div className="rounded-xl bg-surface-container-low/80 p-3 text-xs">
+      <div className="rounded-xl bg-surface-container-low/80 p-3 text-sm leading-6">
         <p>{option.label}</p>
         {proposal && open ? (
           renderCard(proposal)
@@ -411,7 +487,7 @@ const OptionCard: React.FC<{
   }
   if (option.kind === 'Appointment' && option.appointmentId) {
     return (
-      <div className="rounded-xl bg-surface-container-low/80 p-3 text-xs">
+      <div className="rounded-xl bg-surface-container-low/80 p-3 text-sm leading-6">
         <p>{option.label}</p>
         <div className="mt-2 flex flex-wrap gap-1.5">
           <Link to={`/appointments/${option.appointmentId}/ticket`} className={linkClass}>
@@ -449,28 +525,18 @@ const OptionCard: React.FC<{
         type="button"
         disabled={disabled}
         onClick={() => onAsk(`tôi muốn khám ${name.toLowerCase()}`)}
-        className="w-full rounded-xl bg-surface-container-low/80 p-3 text-left text-xs transition-colors hover:bg-primary-container disabled:cursor-not-allowed disabled:opacity-60"
+        className="w-full rounded-xl bg-surface-container-low/80 p-3 text-left text-sm leading-6 transition-colors hover:bg-primary-container disabled:cursor-not-allowed disabled:opacity-60"
       >
         {option.label}
       </button>
     );
   }
-  return <p className="text-xs">{option.label}</p>;
+  return <p className="text-sm">{option.label}</p>;
 };
 
+/** Khung chat cao gần hết màn hình: trừ header, khoảng đệm của PatientLayout và thanh điều hướng dưới trên điện thoại. */
 export const ChatbotPage: React.FC = () => (
-  <div className="mx-auto max-w-4xl space-y-6">
-    <div className="flex items-center gap-3">
-      <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-surface-container-low text-primary" aria-hidden="true">
-        <Bot className="h-5 w-5" />
-      </div>
-      <div>
-        <h1 className="font-headline-md text-2xl font-extrabold tracking-tight text-on-surface">Trợ lý hỗ trợ khám bệnh</h1>
-        <p className="text-sm text-on-surface-variant">Tìm lịch khám, xem lịch hẹn, vé, phí khám và gợi ý chuyên khoa.</p>
-      </div>
-    </div>
-    <Card>
-      <ChatbotWorkspace />
-    </Card>
+  <div className="-mb-[5.5rem] flex h-[calc(100dvh-11rem)] min-h-[420px] flex-col overflow-hidden rounded-3xl bg-surface-container-lowest shadow-sm ring-1 ring-outline-variant/20 md:mb-0 md:h-[calc(100dvh-9rem)]">
+    <ChatbotWorkspace />
   </div>
 );
