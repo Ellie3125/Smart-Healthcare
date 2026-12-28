@@ -15,10 +15,10 @@ from __future__ import annotations
 from datetime import date
 from uuid import UUID
 
-from app.backend import BackendClient
+from app.backend import BackendClient, BackendNotFound
 from app.schemas import ChatContext
 from app.textnorm import plain
-from app.tools.models import AppointmentOut, PendingBookingOut, RefundOut, SlotOption, VisitOut
+from app.tools.models import AppointmentOut, JourneyOut, JourneyStepOut, PendingBookingOut, ProfileOut, RefundOut, SlotOption, VisitOut
 
 PAGE_SIZE = 50  # tối đa của API .NET
 
@@ -98,6 +98,32 @@ class ReadTools:
             )
             for item in items
         ]
+
+    async def list_profiles(self, ctx: ChatContext) -> list[ProfileOut]:
+        """Các hồ sơ còn hiệu lực của tài khoản."""
+        return [
+            ProfileOut(patient_id=item["patientId"], full_name=item["fullName"], relationship=item["relationship"])
+            for item in await self._backend.get("/api/patient/profiles", ctx.access_token)
+            if item.get("isActive", True)
+        ]
+
+    async def today_journey(self, ctx: ChatContext) -> JourneyOut | None:
+        """Hành trình hôm nay của hồ sơ trong cuộc trò chuyện; None khi .NET không cho xem (hồ sơ chưa xác minh)."""
+        try:
+            item = await self._backend.get("/api/clinical/patient/today-journey", ctx.access_token, {"patientProfileId": ctx.patient_id})
+        except BackendNotFound:
+            return None
+        return JourneyOut(
+            encounter_status=item.get("encounterStatus"),
+            call_text=item.get("currentCallText"),
+            unpaid_cls=item.get("unpaidClsCount") or 0,
+            steps=[
+                JourneyStepOut(title=s["title"], location=s.get("location") or "", status=s["status"],
+                               number=s.get("displayNumber") or s.get("queueNumber"), detail=s.get("detail"),
+                               is_check_in=str(s["id"]).startswith("check-in-"))
+                for s in item.get("steps", [])
+            ],
+        )
 
     async def list_visit_history(self, ctx: ChatContext, limit: int) -> list[VisitOut]:
         """Lượt khám gần nhất của hồ sơ trong cuộc trò chuyện. .NET chỉ mở cho hồ sơ đã xác minh (quyền ClinicalRecords);

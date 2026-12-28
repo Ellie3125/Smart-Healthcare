@@ -17,7 +17,7 @@ from app.config_tables import Tables
 from app.intents import ToolIntentHandler
 from app.router import ACTION_INTENT, Routed
 from app.schemas import ChatContext
-from app.slots import match_specialty_name, parse_change, parse_date, today_vietnam
+from app.slots import match_specialty_name, parse_change, parse_date, parse_filters, parse_when, today_vietnam
 
 SESSION_EXPIRED_NOTE = "Phiên đăng nhập của bệnh nhân đã hết hạn. Dừng lại, không gọi thêm công cụ."
 
@@ -40,7 +40,7 @@ def build_tools(tables: Tables, handler: ToolIntentHandler) -> list:
         # Ví dụ hỏi ngày (COLLECTING): lượt sau bệnh nhân trả lời ngày thì đường tắt nối tiếp được.
         turn.state = state
         turn.proposal = response.proposal
-        lines = [response.reply]
+        lines = [response.model_reply or response.reply]
         if response.proposal:
             lines.append("Đã hiện thẻ xác nhận, CHƯA thực hiện, chờ bệnh nhân bấm nút trên thẻ:")
             lines.extend(response.facts)
@@ -68,9 +68,7 @@ def build_tools(tables: Tables, handler: ToolIntentHandler) -> list:
                 note = "Mình không thấy chuyên khoa bạn nhắc trong danh mục nhận đặt lịch, nên tìm ở mọi khoa."
             else:
                 slots["specialty_code"] = code
-        service_date = parse_date(date_text, ctx.turn.today or today_vietnam())
-        if service_date is not None:
-            slots["service_date"] = service_date.isoformat()
+        slots |= parse_when(date_text, ctx.turn.today or today_vietnam()) | parse_filters(ctx.turn.text)
         # Không hiểu ngày: hàm tìm lịch hỏi lại ngày theo câu mẫu; không đoán ngày.
         return await run(ctx, "SEARCH_SLOTS", slots, note)
 

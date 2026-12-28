@@ -32,10 +32,30 @@ scenarios:
     turns:
       - say: đặt lịch ngày 10/11/2026
         expect: {route: SHORTCUT, intent: SEARCH_SLOTS, reply_contains: [đã qua], options: 0}
-  - id: search-cardiology-asks-date
+  - id: search-cardiology-next-week
     turns:
       - say: tuần sau còn ai khám tim không
-        expect: {route: SHORTCUT, intent: SEARCH_SLOTS, reply_contains: [Khoa Tim mạch, ngày nào], options: 0}
+        expect: {route: SHORTCUT, intent: SEARCH_SLOTS, reply_contains: [Khoa Tim mạch, 23/11/2026, 29/11/2026], options: 1, first_option_date: "2026-11-23"}
+  - id: search-earliest-with-price
+    turns:
+      - say: tìm suất da liễu sớm nhất tuần này, dưới 200 nghìn
+        expect: {route: SHORTCUT, intent: SEARCH_SLOTS, reply_contains: [Khoa Da liễu, không quá 200.000 VND], options: 1, options_kind: Doctor, first_option_date: "2026-11-17"}
+      - say: thứ sáu
+        expect: {route: SHORTCUT, intent: SEARCH_SLOTS, reply_contains: [Khoa Da liễu, 20/11/2026], options: 1, first_option_date: "2026-11-20"}
+  - id: book-for-relative-by-name
+    turns:
+      - say: đặt khám da liễu cho bé Khang sáng mai
+        expect: {route: SHORTCUT, intent: SEARCH_SLOTS, reply_contains: [Nguyễn Bảo Khang], options: 1, first_option_date: "2026-11-18"}
+      - say: chọn 1
+        expect: {route: SHORTCUT, intent: BOOK, proposal: Book}
+  - id: book-for-unknown-relative-asks
+    turns:
+      - say: đặt lịch cho mẹ tôi ngày mai
+        expect: {route: SHORTCUT, intent: SEARCH_SLOTS, options: 2, options_kind: Profile, reply_contains: [hồ sơ]}
+  - id: next-step-without-visit-today
+    turns:
+      - say: giờ tôi phải làm gì
+        expect: {route: SHORTCUT, intent: NEXT_STEP, reply_contains: [18/11/2026]}
   - id: suggest-then-search-carries-specialty
     turns:
       - suggestion: SUGGEST_SPECIALTY

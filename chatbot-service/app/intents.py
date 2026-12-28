@@ -8,20 +8,24 @@ bấm nút; chatbot không bao giờ gọi API ghi và không coi câu "đồng 
 
 from __future__ import annotations
 
-from datetime import date, datetime
+import asyncio
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from app.backend import BackendError, BackendNotFound, SessionExpired
 from app.config_tables import Tables
 from app.hospital_info import Found
-from app.router import ACTION_INTENT, Routed
+from app.people import find_people, for_myself, mentions_someone
+from app.router import ACTION_INTENT, DATE_KEYS, SEARCH_KEYS, Routed
 from app.schemas import ChatContext, ChatState, Proposal, TurnOption, TurnResponse
 from app.slots import VIETNAM, date_examples, format_date
-from app.tools.models import AppointmentOut, SlotOption
+from app.tools.models import AppointmentOut, ProfileOut, SlotOption
 from app.tools.read_tools import ReadTools
 
 MAX_OPTIONS = 5
-TOOL_INTENTS = frozenset({"SEARCH_SLOTS", "BOOK", "VIEW_APPOINTMENTS", "RESCHEDULE", "CANCEL", "VIEW_TICKET", "VIEW_EXAM_PAYMENT", "VIEW_VISIT_HISTORY", "HOSPITAL_INFO"})
+RANGE_OPTIONS = 3  # tìm nhiều ngày: chỉ đưa vài lựa chọn tốt nhất
+TOOL_INTENTS = frozenset({"SEARCH_SLOTS", "BOOK", "VIEW_APPOINTMENTS", "RESCHEDULE", "CANCEL", "VIEW_TICKET", "VIEW_EXAM_PAYMENT", "VIEW_VISIT_HISTORY", "NEXT_STEP",
+                          "HOSPITAL_INFO"})
 
 
 class ToolIntentHandler:
@@ -49,6 +53,8 @@ class ToolIntentHandler:
                     return self._hospital_info(slots.get("topic"), ctx.turn.text), state  # giữ State để đặt lịch dở vẫn tiếp tục được
                 case "VIEW_VISIT_HISTORY":
                     return await self._visits(ctx)
+                case "NEXT_STEP":
+                    return await self._next_step(ctx, today)
                 case "CANCEL":
                     return await self._cancel(slots, ctx, today)
                 case "RESCHEDULE":
@@ -61,6 +67,39 @@ class ToolIntentHandler:
             return TurnResponse(reply=self._t.template("backend_unavailable"), intent=routed.intent), state
 
     async def _search(self, slots: dict, ctx: ChatContext, previous: ChatState, today: date) -> tuple[TurnResponse, ChatState]:
+        """Xác định đặt cho ai rồi tìm bác sĩ. Người nhà: ghi tên lên đầu câu trả lời (không gửi tên cho model) và Id vào thẻ."""
+        slots = {k: v for k, v in slots.items() if k != "patient_id"}
+        people = await self._people(ctx, previous)
+        if len(people) > 1:
+            return (
+                TurnResponse(
+                    reply=self._t.template("person_ask"), intent="SEARCH_SLOTS",
+                    options=[TurnOption(kind="Profile", label=p.full_name) for p in people],
+                    facts=["- các hồ sơ của tài khoản"],
+                ),
+                {"intent": "SEARCH_SLOTS", "stage": "COLLECTING", "slots": slots, "missing_slots": ["patient"]},
+            )
+        person = people[0] if people and people[0].patient_id != ctx.patient_id else None
+        if person:
+            slots["patient_id"] = person.patient_id
+        response, state = await self._find_doctors(slots, previous, ctx, today)
+        if person:
+            reply = f"{self._t.template('person_for', name=person.full_name)}\n{response.reply}"
+            response = response.model_copy(update={"reply": reply, "model_reply": response.reply})
+        return response, state
+
+    async def _people(self, ctx: ChatContext, previous: ChatState) -> list[ProfileOut]:
+        """Hồ sơ câu này nhắc tới; không nhắc thì giữ người nhà đang tìm dở. Bấm nút gợi ý hoặc "cho tôi" là quay về hồ sơ của cuộc trò chuyện."""
+        text = ctx.turn.text
+        carried = (previous.get("slots") or {}).get("patient_id") if previous.get("intent") in ("SEARCH_SLOTS", "BOOK") else None
+        if not text or not (carried or mentions_someone(text)):
+            return []
+        profiles = await self._tools.list_profiles(ctx)
+        if people := find_people(text, profiles, ctx.patient_id):
+            return people
+        return [] if for_myself(text) else [p for p in profiles if p.patient_id == carried]
+
+    async def _find_doctors(self, slots: dict, previous: ChatState, ctx: ChatContext, today: date) -> tuple[TurnResponse, ChatState]:
         # Khoa bệnh nhân nói tên, hoặc các khoa bảng gợi ý theo triệu chứng (kèm câu "chỉ tham khảo", BOT-12).
         hinted = "specialty_code" not in slots and bool(slots.get("specialty_codes"))
         codes = slots["specialty_codes"] if hinted else [slots.get("specialty_code", "")]
@@ -69,8 +108,14 @@ class ToolIntentHandler:
         intro = f"{self._t.template('specialty_match', names=', '.join(names))} {self._t.specialties.disclaimer}\n"
         if not hinted or (previous.get("slots") or {}).get("specialty_codes") == codes:  # lượt trước đã nói rồi
             intro = ""
-        kept = {k: v for k, v in slots.items() if k in ("specialty_code", "specialty_codes")}
+        kept = {k: v for k, v in slots.items() if k in SEARCH_KEYS and k not in DATE_KEYS}
+        if "max_fee" in slots:
+            where += f", phí không quá {_money(slots['max_fee'], 'VND')}"
         ask_again: ChatState = {"intent": "SEARCH_SLOTS", "stage": "COLLECTING", "slots": kept, "missing_slots": ["service_date"]}
+        if hinted and any(k in slots for k in DATE_KEYS):
+            intro += self._t.template("search_other_specialty") + "\n"
+        if "date_from" in slots:
+            return await self._find_in_range(slots, names, where, intro, ctx, today)
         if "service_date" not in slots:
             return TurnResponse(reply=intro + self._t.template("ask_date", specialty=where, examples=date_examples(today)), intent="SEARCH_SLOTS"), ask_again
 
@@ -78,18 +123,81 @@ class ToolIntentHandler:
         if service_date < today:
             return TurnResponse(reply=self._t.template("past_date", date=format_date(service_date)), intent="SEARCH_SLOTS"), ask_again
 
-        doctors = (await self._tools.search_doctors(ctx, service_date, names))[:MAX_OPTIONS]
+        doctors = _by_fee(await self._tools.search_doctors(ctx, service_date, names), slots)[:MAX_OPTIONS]
         values = {"date": format_date(service_date), "specialty": where}
-        if hinted:
-            intro += self._t.template("search_other_specialty") + "\n"
         if not doctors:
             return TurnResponse(reply=intro + self._t.template("slots_none", **values), intent="SEARCH_SLOTS"), ask_again
-        options = [_doctor_option(d, _doctor_card(d)) for d in doctors]
+        options = [_doctor_option(d, _doctor_card(d, patient_id=slots.get("patient_id"))) for d in doctors]
         state: ChatState = {"intent": "SEARCH_SLOTS", "stage": "DONE", "slots": slots, "choices": _choices(options)}
         return (
             TurnResponse(reply=intro + self._t.template("slots_found", **values), intent="SEARCH_SLOTS", options=options, facts=_doctor_facts(doctors)),
             state,
         )
+
+    async def _find_in_range(self, slots: dict, names: list[str], where: str, intro: str, ctx: ChatContext,
+                             today: date) -> tuple[TurnResponse, ChatState]:
+        """Suất sớm nhất (hoặc phí thấp nhất) trong tối đa 7 ngày: mỗi bác sĩ một ngày. Vẫn ở bước hỏi ngày để bệnh nhân gõ ngày khác."""
+        first, last = max(date.fromisoformat(slots["date_from"]), today), date.fromisoformat(slots["date_to"])
+        days = [first + timedelta(days=i) for i in range((last - first).days + 1)]
+        found = await asyncio.gather(*(self._tools.search_doctors(ctx, day, names) for day in days))
+        best: dict = {}
+        for d in _by_fee([d for day in found for d in day], slots):
+            best.setdefault(d.doctor_id, d)
+        doctors = list(best.values())[:RANGE_OPTIONS]
+        values = {"first": format_date(first), "last": format_date(last), "specialty": where}
+        state: ChatState = {"intent": "SEARCH_SLOTS", "stage": "COLLECTING", "slots": slots, "missing_slots": ["service_date"]}
+        if not doctors:
+            return TurnResponse(reply=intro + self._t.template("range_none", **values), intent="SEARCH_SLOTS"), state
+        options = [_doctor_option(d, _doctor_card(d, patient_id=slots.get("patient_id")), show_date=True) for d in doctors]
+        state["choices"] = _choices(options)
+        reply = self._t.template("range_cheapest" if slots.get("cheapest") else "range_earliest", **values)
+        facts = [f"{fact} | Ngày: {format_date(d.service_date)}" for fact, d in zip(_doctor_facts(doctors), doctors)]
+        return TurnResponse(reply=intro + reply, intent="SEARCH_SLOTS", options=options, facts=facts), state
+
+    async def _next_step(self, ctx: ChatContext, today: date) -> tuple[TurnResponse, ChatState]:
+        """Việc cần làm bây giờ: đang được gọi, còn khoản cận lâm sàng chưa trả, đang chờ ở đâu; hôm nay chưa khám thì theo lịch hẹn."""
+        journey = await self._tools.today_journey(ctx)
+        lines: list[str] = []
+        pages: list[TurnOption] = []
+        suggestions: list = []
+        if journey and (journey.steps or journey.encounter_status):
+            pages.append(TurnOption(kind="Page", page="TODAY_JOURNEY", label="Xem hành trình hôm nay"))
+            if journey.call_text:
+                lines.append(self._t.template("next_called", call=journey.call_text))
+            if journey.unpaid_cls:
+                lines.append(self._t.template("next_unpaid", count=str(journey.unpaid_cls)))
+                pages.insert(0, TurnOption(kind="Page", page="CLS_PAYMENTS", label="Thanh toán cận lâm sàng"))
+            for step in journey.steps:
+                where = ", ".join(p for p in (step.location, f"số {step.number}" if step.number else "") if p)
+                values = {"title": step.title, "where": f" ({where})" if where else ""}
+                if step.is_check_in:
+                    lines.append(self._t.template("next_check_in"))
+                elif step.status == "InProgress":
+                    lines.append(self._t.template("next_in_progress", **values))
+                elif step.status == "Waiting":
+                    lines.append(self._t.template("next_waiting", **values))
+                elif step.status == "Deferred" and step.detail:
+                    lines.append(step.detail)
+            if not lines and journey.encounter_status == "Completed":
+                lines.append(self._t.template("next_finished"))
+                pages, suggestions = [], ["VIEW_VISIT_HISTORY"]
+            elif not lines:
+                lines.append(self._t.template("next_results" if journey.encounter_status == "WaitingCLS" else "next_ask_staff"))
+        else:
+            for p in await self._tools.list_pending_bookings(ctx):
+                if p.status in ("Held", "WaitingPayment"):
+                    deadline = f" trước {_vn_time(p.expires_at_utc)}" if p.expires_at_utc else ""
+                    lines.append(self._t.template("next_pay_booking", date=format_date(p.service_date), deadline=deadline))
+            if upcoming := _upcoming(await self._tools.list_my_appointments(ctx), today):
+                a = upcoming[0]
+                deadline = f" trước {_vn_time(a.check_in_deadline_utc)}" if a.check_in_deadline_utc else ""
+                lines.append(self._t.template("next_appointment", date=format_date(a.service_date), doctor=a.doctor_name or "bác sĩ", deadline=deadline))
+                suggestions = ["VIEW_TICKET"]
+            if not lines:
+                lines.append(self._t.template("next_nothing"))
+                suggestions = ["SEARCH_SLOTS"]
+        reply = lines[0] if len(lines) == 1 else "\n".join(f"• {line}" for line in lines)
+        return TurnResponse(reply=reply, intent="NEXT_STEP", options=pages, suggestions=suggestions), _done("NEXT_STEP")
 
     def _hospital_info(self, topic: str | None, question: str) -> TurnResponse:
         """Nguyên văn mục đã duyệt, kèm tên mục để bệnh nhân biết đang đọc về việc gì. Không gọi .NET, không để model viết lại."""
@@ -273,7 +381,8 @@ class ToolIntentHandler:
         intent = ACTION_INTENT[proposal.action]
         return (
             TurnResponse(reply=self._t.template("proposal_ready"), intent=intent, proposal=proposal, facts=[f"- {proposal.summary}"]),
-            {"intent": intent, "stage": "AWAITING_CONFIRMATION", "choices": choices},
+            {"intent": intent, "stage": "AWAITING_CONFIRMATION", "choices": choices,
+             "slots": {"patient_id": str(proposal.patient_id)} if proposal.patient_id else {}},
         )
 
     def _answer_card(self, reply: str, state: ChatState) -> tuple[TurnResponse, ChatState]:
@@ -312,7 +421,13 @@ def _matching(appointments: list[AppointmentOut], number: str | None, day: str |
     return [a for a in appointments if day is None or a.service_date.isoformat() == day]
 
 
-def _doctor_card(d: SlotOption, old: AppointmentOut | None = None) -> Proposal:
+def _by_fee(doctors: list[SlotOption], slots: dict) -> list[SlotOption]:
+    """Bỏ bác sĩ vượt mức phí bệnh nhân nêu; "rẻ nhất" thì xếp theo phí, cùng phí giữ thứ tự ngày."""
+    kept = [d for d in doctors if d.exam_fee <= slots.get("max_fee", d.exam_fee)]
+    return sorted(kept, key=lambda d: d.exam_fee) if slots.get("cheapest") else kept
+
+
+def _doctor_card(d: SlotOption, old: AppointmentOut | None = None, patient_id: str | None = None) -> Proposal:
     fee = _money(d.exam_fee, d.currency)
     where = f"{d.doctor_name} ngày {format_date(d.service_date)}"
     return Proposal(
@@ -320,7 +435,7 @@ def _doctor_card(d: SlotOption, old: AppointmentOut | None = None) -> Proposal:
         summary=f"Đổi lịch {old.appointment_number} ({format_date(old.service_date)}) sang {where}, giữ nguyên phí {fee}."
         if old else f"Đặt lịch khám {where}, phí khám {fee}.",
         doctor_id=d.doctor_id, doctor_name=d.doctor_name, doctor_rank_name=d.doctor_level, specialty_name=d.specialty_name,
-        service_date=d.service_date, fee=int(d.exam_fee), currency=d.currency,
+        service_date=d.service_date, fee=int(d.exam_fee), currency=d.currency, patient_id=patient_id,
         appointment_id=old.appointment_id if old else None, appointment_number=old.appointment_number if old else None,
     )
 
@@ -333,8 +448,8 @@ def _cancel_card(a: AppointmentOut) -> Proposal:
     )
 
 
-def _doctor_option(d: SlotOption, card: Proposal) -> TurnOption:
-    parts = (d.doctor_name, d.doctor_level, d.specialty_name, f"còn {d.remaining_hint} suất", _money(d.exam_fee, d.currency))
+def _doctor_option(d: SlotOption, card: Proposal, show_date: bool = False) -> TurnOption:
+    parts = (format_date(d.service_date) if show_date else None, d.doctor_name, d.doctor_level, d.specialty_name, f"còn {d.remaining_hint} suất", _money(d.exam_fee, d.currency))
     return TurnOption(kind="Doctor", doctor_id=d.doctor_id, service_date=d.service_date, appointment_id=card.appointment_id,
                       label=" – ".join(p for p in parts if p), proposal=card)
 
@@ -355,7 +470,7 @@ def _done(intent: str) -> ChatState:
     return {"intent": intent, "stage": "DONE"}  # type: ignore[typeddict-item]
 
 
-def _money(amount: Decimal, currency: str) -> str:
+def _money(amount: Decimal | int, currency: str) -> str:
     return f"{int(amount):,}".replace(",", ".") + f" {currency}"
 
 

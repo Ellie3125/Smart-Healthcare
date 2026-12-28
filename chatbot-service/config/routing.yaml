@@ -63,8 +63,12 @@ intents:
   RESCHEDULE: [đổi lịch, dời lịch, chuyển lịch, đổi ngày khám, đổi bác sĩ, dời buổi khám, dời ngày khám, dời giúp, hoãn lịch, sang hôm khác]
   VIEW_TICKET: [xem vé, vé khám, số thứ tự, mã lịch hẹn, mã đặt lịch, mã để đi khám, mã đi khám, mã khám]
   VIEW_EXAM_PAYMENT: [thanh toán chưa, đã thanh toán, trạng thái thanh toán, tiền khám, phí khám đã trả, hoàn tiền]
+  # Việc cần làm bây giờ theo hành trình khám hôm nay. "tới nơi rồi phải làm gì" là hỏi quy trình chung, để hospital_info trả lời.
+  NEXT_STEP: [giờ tôi phải làm gì, giờ mình phải làm gì, giờ tôi làm gì, giờ mình làm gì, giờ phải làm gì, giờ làm gì, làm gì tiếp, làm gì bây giờ, làm gì tiếp theo,
+    bây giờ đi đâu, giờ đi đâu, giờ tôi đi đâu, giờ mình đi đâu, đi đâu tiếp, đi đâu bây giờ, tiếp theo đi đâu, tới lượt tôi chưa, đến lượt tôi chưa,
+    tới lượt mình chưa, đến lượt mình chưa, tới lượt chưa, đến lượt chưa, bao giờ tới lượt, bao giờ đến lượt, khi nào tới lượt, khi nào đến lượt]
   VIEW_APPOINTMENTS: [lịch của tôi, lịch khám của tôi, lịch hẹn của tôi, lịch của mình, xem lịch, lịch đã đặt, lịch đã hẹn, các cuộc hẹn]
-  SEARCH_SLOTS: [đặt lịch, đặt khám, tìm bác sĩ, tìm lịch, lịch trống, còn suất, còn chỗ]
+  SEARCH_SLOTS: [đặt lịch, đặt khám, tìm bác sĩ, tìm lịch, tìm suất, lịch trống, còn suất, còn chỗ, sớm nhất, càng sớm càng tốt, rẻ nhất, phí thấp nhất, giá thấp nhất]
 
 templates:
   emergency: >-
@@ -73,7 +77,8 @@ templates:
     Mình không thể tư vấn chẩn đoán, thuốc hay chỉ định xét nghiệm; việc này cần bác sĩ đánh giá khi khám.
     Mình có thể gợi ý chuyên khoa để bạn đặt lịch, hoặc giúp tìm lịch khám.
   help: >-
-    Mình giúp được: tìm và đặt lịch khám, xem, đổi hoặc hủy lịch, xem vé, xem trạng thái thanh toán phí khám,
+    Mình giúp được: tìm và đặt lịch khám cho bạn hoặc người nhà (ví dụ “da liễu sớm nhất tuần này, dưới 200 nghìn”),
+    cho biết việc cần làm tiếp khi đi khám, xem, đổi hoặc hủy lịch, xem vé, xem trạng thái thanh toán phí khám,
     xem lại kết quả khám đã công bố, và gợi ý chuyên khoa tham khảo khi bạn chưa biết nên khám khoa nào.
   specialty_ask: >-
     Bạn mô tả giúp mình triệu chứng hoặc vị trí khó chịu (ví dụ: đau bụng trên mấy hôm nay), mình sẽ gợi ý chuyên khoa tham khảo.
@@ -92,6 +97,24 @@ templates:
   past_date: "Ngày {date} đã qua. Bạn chọn một ngày từ hôm nay trở đi giúp mình."
   slots_found: "Các bác sĩ còn suất ngày {date}{specialty} (số suất chỉ để tham khảo, có thể thay đổi khi bạn đặt):"
   slots_none: "Ngày {date}{specialty} hiện không còn bác sĩ nhận đặt. Bạn thử ngày khác nhé."
+  range_earliest: >-
+    Suất sớm nhất từ {first} đến {last}{specialty}, mỗi bác sĩ một ngày (số suất chỉ để tham khảo, có thể thay đổi khi bạn đặt). Muốn ngày khác thì bạn gõ ngày đó:
+  range_cheapest: >-
+    Phí khám thấp nhất từ {first} đến {last}{specialty}, mỗi bác sĩ một ngày (số suất chỉ để tham khảo, có thể thay đổi khi bạn đặt). Muốn ngày khác thì bạn gõ ngày đó:
+  range_none: "Từ {first} đến {last}{specialty} không còn bác sĩ nhận đặt. Bạn gõ ngày khác, hoặc bỏ bớt điều kiện giúp mình."
+  person_for: "Tìm lịch khám cho {name}."
+  person_ask: "Bạn muốn đặt cho ai? Bạn chọn một hồ sơ của tài khoản này. Chưa có hồ sơ người đó thì bạn thêm ở mục Hồ sơ trước nhé."
+  next_called: "{call}. Bạn tới phòng ngay nhé."
+  next_unpaid: "Bạn còn {count} dịch vụ cận lâm sàng chưa thanh toán. Bạn trả trên web hoặc tại quầy trước khi làm."
+  next_check_in: "Hôm nay bạn có lịch khám. Bạn tới quầy tiếp tân để check-in, nhớ mang thẻ căn cước bản gốc; hạn check-in ghi trên vé."
+  next_in_progress: "Bạn đang ở bước {title}{where}."
+  next_waiting: "Bạn đang chờ {title}{where}. Bạn đợi gần phòng để nghe gọi số."
+  next_results: "Bạn đã làm xong các dịch vụ, đang chờ trả kết quả. Khi đủ kết quả, hệ thống tự xếp bạn vào hàng chờ gặp lại bác sĩ."
+  next_finished: "Lượt khám hôm nay của bạn đã xong. Bạn bấm “Xem kết quả khám” để đọc nội dung bác sĩ đã công bố."
+  next_ask_staff: "Bạn đang trong lượt khám hôm nay nhưng chưa có bước nào đang chờ. Bạn xem hành trình, hoặc hỏi nhân viên tại khu khám."
+  next_pay_booking: "Lượt đặt ngày {date} đang chờ thanh toán. Bạn thanh toán{deadline} để lịch được xác nhận."
+  next_appointment: "Lịch gần nhất của bạn là ngày {date} với {doctor}. Hôm đó bạn tới quầy tiếp tân check-in{deadline}, nhớ mang thẻ căn cước bản gốc."
+  next_nothing: "Bạn chưa có lịch khám nào sắp tới. Bạn bấm “Tìm lịch khám” để đặt."
   appointments_none: "Hồ sơ này chưa có lịch hẹn sắp tới."
   appointments_list: "Lịch hẹn sắp tới của bạn:"
   ticket_hint: "Số thứ tự khám được cấp khi tiếp tân check-in tại bệnh viện."
