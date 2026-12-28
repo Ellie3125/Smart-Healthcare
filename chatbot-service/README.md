@@ -25,7 +25,7 @@ Chatbot chỉ hoạt động trong buổi demo. Ngoài giờ demo, ô chat hiệ
 
 Hai notebook trong `ollama/`, tải lên Colab và chạy với GPU T4:
 
-1. `colab_finetune.ipynb` — fine-tune model bằng câu giả lập rồi lưu trọng số vào Google Drive. Chạy một lần; chạy lại khi đổi system prompt hoặc công cụ.
+1. `colab_finetune_v3.ipynb` — fine-tune model bằng câu giả lập rồi lưu trọng số vào Google Drive. Chạy một lần; chạy lại khi đổi system prompt hoặc công cụ.
 2. `colab_ollama_ngrok.ipynb` — chạy khi demo: lấy trọng số từ Google Drive, mở model cho chatbot qua ngrok. Ô cuối chạy liên tục, báo tình trạng; bấm nút dừng của Colab là tắt model.
 
 Đặt `OLLAMA_MODEL=smart-healthcare:3b` ở nơi chạy chatbot.

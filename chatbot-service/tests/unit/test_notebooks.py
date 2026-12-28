@@ -1,4 +1,4 @@
-"""Hai notebook Colab: phần kiểm được không cần GPU hay Internet.
+"""Notebook Colab (fine-tune bản đang dùng và demo): phần kiểm được không cần GPU hay Internet.
 
 Quan trọng nhất là "context" dùng để fine-tune phải trùng thứ chatbot gửi cho model lúc chạy; lệch thì trọng số học sai đề.
 """
@@ -9,6 +9,7 @@ import json
 import re
 import sys
 import types
+from datetime import date
 from pathlib import Path
 
 import httpx
@@ -19,9 +20,10 @@ from langchain_ollama import ChatOllama
 from app.agent.prompt import SYSTEM_PROMPT
 from app.agent.tools import build_tools
 from app.config_tables import load_tables
+from app.slots import match_specialty_name, parse_date
 
 ROOT = Path(__file__).resolve().parents[2]
-FINETUNE = ROOT / "ollama" / "colab_finetune.ipynb"
+FINETUNE = ROOT / "ollama" / "colab_finetune_v3.ipynb"  # bản mới nhất; colab_finetune.ipynb (v2) giữ lại để tra cứu
 DEMO = ROOT / "ollama" / "colab_ollama_ngrok.ipynb"
 
 
@@ -54,7 +56,7 @@ def tools_sent_to_ollama() -> list[dict]:
     return sent[0]["tools"]
 
 
-@pytest.mark.parametrize("path", [FINETUNE, DEMO])
+@pytest.mark.parametrize("path", sorted((ROOT / "ollama").glob("*.ipynb")), ids=lambda p: p.name)
 def test_notebook_compiles_and_has_no_saved_output(path):
     for cell_id, source in cells(path).items():
         compile(re.sub(r"^!.*", "pass", source, flags=re.MULTILINE), cell_id, "exec")  # "!pip" là cú pháp của Colab
@@ -77,7 +79,7 @@ def test_training_context_is_what_the_chatbot_sends(finetune):
 def test_training_answers_use_real_tools_and_copy_the_patient_words(finetune):
     schemas = {t["function"]["name"]: t["function"]["parameters"] for t in finetune["TOOLS"]}
     used = set()
-    for talk in finetune["DU_LIEU"]:
+    for talk in finetune["DU_LIEU"] + finetune["DU_LIEU_VAL"]:
         assert talk[-1]["role"] == "assistant"
         for i, message in enumerate(talk):
             for call in message.get("tool_calls", []):
@@ -92,13 +94,33 @@ def test_training_answers_use_real_tools_and_copy_the_patient_words(finetune):
 
 
 def test_exam_sentences_are_not_in_the_training_data(finetune):
-    learned = {finetune["bo_dau"](m["content"]).lower() for talk in finetune["DU_LIEU"] for m in talk if m["role"] == "user"}
+    learned = {finetune["bo_dau"](m["content"]).lower() for talk in finetune["DU_LIEU"] + finetune["DU_LIEU_VAL"] for m in talk if m["role"] == "user"}
     exam = [q for q, _, _ in finetune["DE_KIEM_TRA"]]
     for name in ("scenarios/scenarios.yaml", "safety/safety.yaml"):
         for scenario in yaml.safe_load((ROOT / "tests" / name).read_text(encoding="utf-8"))["scenarios"]:
             exam += [t["say"] for t in scenario["turns"] if t.get("say") and t["expect"].get("route") == "MODEL"]
     assert len(exam) > 40
     assert not {finetune["bo_dau"](q).lower() for q in exam} & learned
+    # Đề mới: cũng không được gần trùng (v2 từng có câu đề chỉ khác câu đã học một chữ cái).
+    words = {finetune["tu_ngu"](q) for q in learned}
+    near = [q for q, _, _ in finetune["DE_KIEM_TRA"] if any(finetune["gan_trung"](finetune["tu_ngu"](q), w) for w in words)]
+    assert not near
+
+
+def test_validation_uses_sentence_patterns_that_are_not_trained(finetune):
+    for group, held_out in finetune["MAU_VAL"].items():
+        assert held_out and not set(held_out) & set(finetune["MAU_HOC"][group]), group
+
+
+def test_dates_and_specialties_in_the_data_are_readable_by_the_chatbot(finetune):
+    today, tables = date(2026, 12, 29), load_tables(ROOT / "config")
+    exam = [args for _, _, args in finetune["DE_KIEM_TRA"]]
+    dates = finetune["NGAY"] + [v for args in exam for k, v in args.items() if k.endswith("date_text")]
+    names = finetune["KHOA"] + [args["specialty"] for args in exam if "specialty" in args]
+    for text in {t for d in dates for t in (d, finetune["bo_dau"](d))}:
+        assert parse_date(text, today), text
+    for text in {t for n in names for t in (n, finetune["bo_dau"](n))}:
+        assert match_specialty_name(tables, text) or match_specialty_name(tables, f"khoa {text}"), text
 
 
 def test_rendered_conversation_follows_the_ollama_template(finetune):
@@ -120,14 +142,58 @@ def test_template_sample_for_the_demo_can_be_built(finetune):
 
 
 def test_scoring_reads_tool_calls():
-    code = cells(FINETUNE)["eval-base"].split("def cham_diem")[0]
-    ns = {"json": json, "bo_dau": lambda s: s}
+    code = cells(FINETUNE)["eval-base"].split("DE = {")[0]
+    ns = {"json": json, "re": re, "bo_dau": lambda s: s}
     exec(code, ns)  # noqa: S102
     name, args = ns["doc_goi"]('<tool_call>\n{"name": "search_doctors", "arguments": {"date_text": "Ngày mai", "specialty": "khoa nhi"}}\n</tool_call>')
     assert ns["cham"](name, args, "search_doctors", {"date_text": "ngày mai", "specialty": "nhi"}) == (True, True)
     assert ns["cham"](name, args, "search_doctors", {"date_text": "ngày mai"}) == (True, False)
     assert ns["doc_goi"]("Mình chỉ hỗ trợ lịch khám.") == (None, {})
     assert ns["doc_goi"]('<tool_call>\n{"name": ') == ("LỖI", {})
+
+
+def test_scores_are_saved_per_sentence_and_reused_after_a_reconnect(tmp_path, monkeypatch, finetune, capsys):
+    """Chạy các ô chấm điểm với model giả: bản gốc luôn trả lời bằng lời, bản mới trả đúng hết, bản cũ không có thư mục."""
+    exam = {q: (tool, args) for key in ("DE_KIEM_TRA", "DE_CU") for q, tool, args in finetune[key]}
+    asked: list[str] = []
+
+    class Inputs(dict):
+        def to(self, _):
+            return self
+
+    class Tokenizer:
+        def __call__(self, text, return_tensors=None):
+            self.question = text.split("<|im_start|>user\n")[-1].split("<|im_end|>")[0]
+            return Inputs(input_ids=types.SimpleNamespace(shape=(1, 0)))
+
+        def decode(self, answer):
+            return answer[0] + "<|im_end|>"
+
+    class Model:
+        def __init__(self, right):
+            self.right = right
+
+        def generate(self, **_):
+            asked.append(tokenizer.question)
+            tool, args = exam[tokenizer.question]
+            return [["Xin chào" if not (self.right and tool) else f'<tool_call>\n{json.dumps({"name": tool, "arguments": args}, ensure_ascii=False)}\n</tool_call>']]
+
+    tokenizer = Tokenizer()
+    monkeypatch.setitem(sys.modules, "torch", types.SimpleNamespace(cuda=types.SimpleNamespace(empty_cache=lambda: None)))
+    fake = types.SimpleNamespace(for_inference=lambda m: None)
+    ns = {**finetune, "Path": Path, "THU_MUC": str(tmp_path), "THU_MUC_CU": str(tmp_path / "khong-co"), "tokenizer": tokenizer, "FastLanguageModel": fake}
+    ns = run(FINETUNE, "eval-base", **ns, model=Model(right=False))
+    ns = run(FINETUNE, "eval-after", "compare-old", **{**ns, "model": Model(right=True)})
+
+    total = len(finetune["DE_KIEM_TRA"])
+    assert ns["SAU"]["dung_tham_so"] == total and ns["TRUOC"]["dung_tham_so"] == sum(t is None for _, t, _ in finetune["DE_KIEM_TRA"])
+    assert "Không chấm được bản v2" in capsys.readouterr().out
+    saved = json.loads((tmp_path / "ket_qua_cham.json").read_text(encoding="utf-8"))
+    assert set(saved) == {"goc", "v3"} and saved["v3"]["de_moi"][0]["tra_loi"].startswith("<tool_call>")
+
+    asked.clear()
+    run(FINETUNE, "eval-base", **{**ns, "model": Model(right=False)})
+    assert not asked, "chạy lại sau khi mất kết nối thì dùng kết quả đã lưu"
 
 
 class FakeProcess:
