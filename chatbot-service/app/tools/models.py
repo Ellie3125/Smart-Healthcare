@@ -68,6 +68,32 @@ class RefundOut(_Out):
     appointment_id: UUID | None
 
 
+class ProfileOut(_Out):
+    """Hồ sơ tài khoản được đại diện, để đặt lịch cho người nhà."""
+
+    patient_id: str
+    full_name: str
+    relationship: str  # Self, Child, Parent, Spouse, Other
+
+
+class JourneyStepOut(_Out):
+    title: str
+    location: str
+    status: str
+    number: str | None
+    detail: str | None
+    is_check_in: bool
+
+
+class JourneyOut(_Out):
+    """Hành trình khám hôm nay: chỉ dữ liệu đi lại, chờ gọi; .NET không trả nội dung bệnh án ở API này."""
+
+    encounter_status: str | None
+    call_text: str | None
+    unpaid_cls: int
+    steps: list[JourneyStepOut]
+
+
 class VisitOut(_Out):
     """Một lượt khám, chỉ phần tóm tắt. Không giữ chẩn đoán, đơn thuốc hay kết quả: web đọc các nội dung đó thẳng từ .NET
     khi bệnh nhân bấm "Xem kết quả" (dữ liệu y tế do bác sĩ công bố, model không thấy và không diễn giải)."""

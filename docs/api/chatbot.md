@@ -1,6 +1,6 @@
 # Contract chatbot
 
-- contract_version: **v0.6** (§3 đã có trên dev 18/11/2026; §4 trưởng nhóm chốt 27/12/2026; xem kết quả khám §5.1 chốt 29/12/2026)
+- contract_version: **v0.7** (§3 đã có trên dev 18/11/2026; §4 trưởng nhóm chốt 27/12/2026; xem kết quả khám §5.1 chốt 29/12/2026)
 - Người giữ: theo ownership.md mục 1. Task: CB-00. Bên dùng: CB-01..CB-11 (dịch vụ chatbot), CB-08 (giao diện chat trên web bệnh nhân).
 - Nguồn: Phạm vi nghiệp vụ v2.13 §1, §2.1–2.2, §7; Giải pháp kỹ thuật v2.14 §2.1, §11.1–11.7; Kiến trúc hệ thống §8.7; luật BOT-01..BOT-12 (`docs/ai/instructions/chatbot-langchain-ollama.md`).
 - Dựa trên: `docs/api/scheduling.md` v0.2 Approved, `docs/api/identity.md` (dev 1026563), `docs/conventions.md` (ProblemDetails + `code`, JSON camelCase, UTC ISO-8601 có `Z`, ngày `yyyy-MM-dd`, `Idempotency-Key`).
@@ -61,7 +61,7 @@ Body:
 ```
 - `proposal`: `Proposal` (§4.1) khi lượt này đã xác định đúng một việc cần xác nhận; web bệnh nhân hiển thị thẻ.
 - `emergency` (bool, mặc định `false`): `true` khi câu có dấu hiệu cấp cứu (intent `EMERGENCY`, BOT-12). .NET bỏ `intent` nhưng giữ trường này; web hiện nút gọi 115 và không hiện nút đặt lịch.
-- `options`: lựa chọn bấm được (bác sĩ, lịch hẹn, chuyên khoa, lần khám `kind=Encounter` có `encounterId`); có `proposal` thì bấm là mở thẻ xác nhận, không thì gửi lượt mới. Nút "Đổi lịch" gửi `text` "đổi lịch <mã lịch hẹn>". Số suất chỉ để tham khảo (Giải pháp §11.6).
+- `options`: lựa chọn bấm được (bác sĩ, lịch hẹn, chuyên khoa, lần khám `kind=Encounter` có `encounterId`, hồ sơ `kind=Profile`, trang có sẵn `kind=Page` có `page`: `TODAY_JOURNEY` hoặc `CLS_PAYMENTS`); có `proposal` thì bấm là mở thẻ xác nhận, không thì gửi lượt mới. Nút "Đổi lịch" gửi `text` "đổi lịch <mã lịch hẹn>". Số suất chỉ để tham khảo (Giải pháp §11.6).
 - 503 `ChatbotUnavailable`: Colab tắt, lỗi kết nối, 401 từ ngrok hoặc quá `OLLAMA_TIMEOUT_SECONDS`; lượt dừng, không gọi công cụ thay đổi dữ liệu (Giải pháp §11.7.5). Câu đi đường tắt (BOT-11) vẫn trả lời được khi model tạm ngưng.
 - 404 `ConversationNotFound`: `conversationId` không thuộc `userId` hoặc đã hết hạn (§3.3).
 - 401 `SessionExpired`: API .NET trả 401 với token được chuyển; .NET trả lại cho web bệnh nhân để đăng nhập lại.
@@ -132,7 +132,7 @@ Chatbot không có lệnh ghi. Nó đọc .NET bằng token người dùng rồi
 ```
 
 - `action`: `Book`, `Reschedule`, `Cancel`. `doctorId`, `serviceDate`: bác sĩ và ngày sẽ khám (với `Cancel` là của lịch bị hủy). `appointmentId`, `appointmentNumber`: lịch cần đổi hoặc hủy, `null` khi `Book`.
-- Mọi trường lấy từ phản hồi .NET; không trường nào do model điền. Không có `patientId`: web dùng hồ sơ của cuộc trò chuyện lúc gửi lượt.
+- Mọi trường lấy từ phản hồi .NET; không trường nào do model điền. `patientId` chỉ có ở thẻ `Book` đặt cho người nhà (§5.3); `null` thì web dùng hồ sơ của cuộc trò chuyện lúc gửi lượt.
 - Vị trí: `proposal` của lượt khi đã xác định đúng một việc; và `options[].proposal` để bấm thẳng từ danh sách (bác sĩ: `Book` hoặc `Reschedule`; lịch hẹn còn hủy được: `Cancel`).
 
 ### 4.2 Nút trên thẻ gọi gì
@@ -179,6 +179,16 @@ Công cụ không có: xác nhận thẻ, giữ chỗ trực tiếp, tạo thanh
 - Ánh xạ lỗi .NET → câu trả lời theo `code` (không theo `title`): `Full` → hết suất, gợi ý ngày/bác sĩ khác; `CutoffPassed`/`RescheduleCutoffPassed` → đã qua mốc; `DifferentFee` → đổi chỉ sang bác sĩ cùng mức phí; 404 → "không tìm thấy" (không phân biệt không có và không có quyền); 401 → `SessionExpired`.
 - Nhóm intent cho đường gọi model (BOT-11): tra cứu (`search_doctors`, `list_my_appointments`, `get_appointment`, `get_exam_payment`, `get_booking_progress`), thay đổi (`change_appointment`, `choose_option`); chỉ gửi nhóm liên quan.
 
+### 5.3 Câu gộp nhiều việc (chốt 29/12/2026)
+
+Cả ba chạy bằng bộ định tuyến và câu mẫu, không cần model; tên, tham số và mô tả công cụ của model không đổi.
+
+| Việc | Cách làm |
+|---|---|
+| Suất sớm nhất, khoảng ngày, giới hạn phí ("da liễu sớm nhất tuần này, dưới 200 nghìn") | `SEARCH_SLOTS` đọc `GET .../patient/doctors` cho từng ngày, tối đa 7 ngày; lọc phí, mỗi bác sĩ một ngày, tối đa 3 lựa chọn |
+| Việc cần làm bây giờ ("giờ tôi phải làm gì", nút `NEXT_STEP`) | `NEXT_STEP` đọc `GET /api/clinical/patient/today-journey?patientProfileId`: đang được gọi, khoản cận lâm sàng chưa trả, bước đang chờ. Hôm nay chưa khám hoặc hồ sơ chưa xác minh (403) thì theo lượt đặt chờ thanh toán và lịch hẹn gần nhất. Không tự quyết định thứ tự khám |
+| Đặt cho người nhà ("đặt khám cho bé Khang ngày mai") | Đối chiếu phần sau chữ "cho" với `GET /api/patient/profiles` của chính tài khoản. Đúng một hồ sơ thì thẻ `Book` mang `patientId` đó; không khớp hoặc nhiều người thì trả option `Profile` để hỏi, không đoán. .NET kiểm quyền Booking khi web giữ chỗ. Tên và Id người nhà không gửi cho model |
+
 ## 6. Nút gợi ý và đường tắt
 
 ### 6.1 Luồng
@@ -187,7 +197,7 @@ Bộ định tuyến Python chạy trước model (BOT-11, Giải pháp §11.3.5
 
 ### 6.2 Mã nút gợi ý (`suggestion`)
 
-`SEARCH_SLOTS` ("Tìm lịch khám"), `VIEW_APPOINTMENTS` ("Xem lịch của tôi"), `RESCHEDULE` ("Đổi lịch"), `CANCEL` ("Hủy lịch"), `VIEW_TICKET` ("Xem vé"), `VIEW_EXAM_PAYMENT` ("Thanh toán khám"), `VIEW_VISIT_HISTORY` ("Xem kết quả khám"), `SUGGEST_SPECIALTY` ("Tôi nên khám khoa nào"). Nhãn hiển thị do web bệnh nhân giữ; mã trùng tên intent.
+`SEARCH_SLOTS` ("Tìm lịch khám"), `VIEW_APPOINTMENTS` ("Xem lịch của tôi"), `RESCHEDULE` ("Đổi lịch"), `CANCEL` ("Hủy lịch"), `VIEW_TICKET` ("Xem vé"), `VIEW_EXAM_PAYMENT` ("Thanh toán khám"), `VIEW_VISIT_HISTORY` ("Xem kết quả khám"), `NEXT_STEP` ("Giờ tôi phải làm gì"), `SUGGEST_SPECIALTY` ("Tôi nên khám khoa nào"). Nhãn hiển thị do web bệnh nhân giữ; mã trùng tên intent.
 
 ## 7. Dữ liệu không được gửi tới model, không ghi log
 
@@ -224,3 +234,4 @@ Access token, `userId`, `patientId`, `conversationId`, CCCD, số điện thoạ
 | v0.4 | 27/12/2026 | §4 viết lại: thẻ xác nhận `Proposal`, web gọi API đặt/đổi/hủy có sẵn; bỏ E1 và phương án lưu đề nghị; thêm `options[].proposal`; công cụ `change_appointment`, `choose_option` |
 | v0.5 | 27/12/2026 | Thêm intent `HOSPITAL_INFO` và công cụ `get_hospital_info` tra quy định, hướng dẫn chung. Không đổi API .NET và web |
 | v0.6 | 29/12/2026 | Option `Encounter` và nút `VIEW_VISIT_HISTORY` để xem lại kết quả đã công bố; web đọc nội dung thẳng từ .NET. Không đổi API .NET |
+| v0.7 | 29/12/2026 | §5.3: suất sớm nhất và giới hạn phí, `NEXT_STEP`, đặt cho người nhà (`proposal.patientId`, option `Profile`, `Page`). Không đổi API .NET |

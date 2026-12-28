@@ -56,6 +56,14 @@ class FakeDotnet:
         self.more_appointments = more_appointments or []
         self.only_other_profile = False  # True: hồ sơ của cuộc trò chuyện không có lịch hẹn
         self.doctor_ids = [str(uuid.uuid4()) for _ in range(3)]
+        self.pending_bookings: list[dict] | None = None  # None: hai lượt đặt dở mặc định
+        self.doctors_by_day: dict[str, list[int]] = {}  # ngày → chỉ số bác sĩ có mặt; không khai thì đủ ba bác sĩ
+        self.profiles = [
+            {"patientId": PATIENT, "fullName": "Nguyễn Minh Tâm", "relationship": "Self", "isActive": True},
+            {"patientId": OTHER_PATIENT, "fullName": "Nguyễn Bảo Khang", "relationship": "Child", "isActive": True},
+        ]
+        self.journey: dict = {"patientProfileId": PATIENT, "patientName": "Nguyễn Minh Tâm", "serviceDate": "2026-11-17",
+                              "appointmentId": None, "encounterStatus": None, "currentCallText": None, "unpaidClsCount": 0, "steps": []}
         self.encounters = [
             encounter("2026-11-10T02:15:00Z", "BS Nguyễn Văn A", "Khoa Nội", "Completed", prescription=True),
             encounter("2026-10-02T03:00:00Z", "BS Trần Thị Da", "Khoa Da liễu", "WaitingCLS"),
@@ -75,20 +83,25 @@ class FakeDotnet:
         if path in self.fail:
             return httpx.Response(self.fail[path], json={"title": "x", "code": "Boom"})
         if path == "/api/scheduling/patient/doctors":
-            return httpx.Response(200, json={
-                "serviceDate": request.url.params["serviceDate"], "page": 1, "pageSize": 50, "hasMore": False,
-                "items": [
-                    {"doctorId": self.doctor_ids[0], "fullName": "BS Trần Thị Da", "doctorRankId": str(uuid.uuid4()),
-                     "specialtyId": str(uuid.uuid4()), "availableSlots": 12, "examFee": 150000, "currency": "VND",
-                     "totalSlots": 30, "doctorRankName": "Bác sĩ Chuyên khoa I", "specialtyName": "Khoa Da liễu"},
-                    {"doctorId": self.doctor_ids[1], "fullName": "BS Lê Văn Tim", "doctorRankId": str(uuid.uuid4()),
-                     "specialtyId": str(uuid.uuid4()), "availableSlots": 3, "examFee": 300000, "currency": "VND",
-                     "totalSlots": 30, "doctorRankName": "Bác sĩ Chuyên khoa II", "specialtyName": "Khoa Tim mạch"},
-                    {"doctorId": self.doctor_ids[2], "fullName": "BS Hết Suất", "doctorRankId": str(uuid.uuid4()),
-                     "specialtyId": str(uuid.uuid4()), "availableSlots": 0, "examFee": 150000, "currency": "VND",
-                     "totalSlots": 30, "doctorRankName": "Bác sĩ", "specialtyName": "Khoa Da liễu"},
-                ],
-            })
+            day = request.url.params["serviceDate"]
+            items = [
+                {"doctorId": self.doctor_ids[0], "fullName": "BS Trần Thị Da", "doctorRankId": str(uuid.uuid4()),
+                 "specialtyId": str(uuid.uuid4()), "availableSlots": 12, "examFee": 150000, "currency": "VND",
+                 "totalSlots": 30, "doctorRankName": "Bác sĩ Chuyên khoa I", "specialtyName": "Khoa Da liễu"},
+                {"doctorId": self.doctor_ids[1], "fullName": "BS Lê Văn Tim", "doctorRankId": str(uuid.uuid4()),
+                 "specialtyId": str(uuid.uuid4()), "availableSlots": 3, "examFee": 300000, "currency": "VND",
+                 "totalSlots": 30, "doctorRankName": "Bác sĩ Chuyên khoa II", "specialtyName": "Khoa Tim mạch"},
+                {"doctorId": self.doctor_ids[2], "fullName": "BS Hết Suất", "doctorRankId": str(uuid.uuid4()),
+                 "specialtyId": str(uuid.uuid4()), "availableSlots": 0, "examFee": 150000, "currency": "VND",
+                 "totalSlots": 30, "doctorRankName": "Bác sĩ", "specialtyName": "Khoa Da liễu"},
+            ]
+            return httpx.Response(200, json={"serviceDate": day, "page": 1, "pageSize": 50, "hasMore": False,
+                                             "items": [items[i] for i in self.doctors_by_day.get(day, range(3))]})
+        if path == "/api/patient/profiles":
+            return httpx.Response(200, json=self.profiles)
+        if path == "/api/clinical/patient/today-journey":
+            assert request.url.params["patientProfileId"] == PATIENT
+            return httpx.Response(200, json=self.journey)
         if path == "/api/scheduling/patient/appointments":
             if self.only_other_profile:
                 return httpx.Response(200, json={"page": 1, "pageSize": 50, "hasMore": False,
@@ -102,6 +115,8 @@ class FakeDotnet:
                 *self.more_appointments,
             ]})
         if path == "/api/scheduling/patient/booking-attempts/recoverable":
+            if self.pending_bookings is not None:
+                return httpx.Response(200, json=self.pending_bookings)
             return httpx.Response(200, json=[
                 {"bookingAttemptId": str(uuid.uuid4()), "patientId": PATIENT, "serviceDate": "2026-11-21", "doctorId": None,
                  "status": "WaitingPayment", "currentStep": "Payment", "expiresAtUtc": "2026-11-17T02:05:00Z", "allowedActions": []},
