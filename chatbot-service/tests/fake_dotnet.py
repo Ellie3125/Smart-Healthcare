@@ -56,6 +56,10 @@ class FakeDotnet:
         self.more_appointments = more_appointments or []
         self.only_other_profile = False  # True: hồ sơ của cuộc trò chuyện không có lịch hẹn
         self.doctor_ids = [str(uuid.uuid4()) for _ in range(3)]
+        self.encounters = [
+            encounter("2026-11-10T02:15:00Z", "BS Nguyễn Văn A", "Khoa Nội", "Completed", prescription=True),
+            encounter("2026-10-02T03:00:00Z", "BS Trần Thị Da", "Khoa Da liễu", "WaitingCLS"),
+        ]
 
     @property
     def writes(self) -> list[httpx.Request]:
@@ -110,8 +114,5 @@ class FakeDotnet:
                                               "currency": "VND", "appointmentId": None}])
         if path == "/api/documents/patient/encounters":
             assert request.url.params["patientProfileId"] == PATIENT  # hồ sơ của cuộc trò chuyện, không từ câu chat
-            return httpx.Response(200, json={"totalCount": 2, "page": 1, "pageSize": 5, "hasMore": False, "items": [
-                encounter("2026-11-10T02:15:00Z", "BS Nguyễn Văn A", "Khoa Nội", "Completed", prescription=True),
-                encounter("2026-10-02T03:00:00Z", "BS Trần Thị Da", "Khoa Da liễu", "WaitingCLS"),
-            ]})
+            return httpx.Response(200, json={"totalCount": 2, "page": 1, "pageSize": 5, "hasMore": False, "items": self.encounters})
         return httpx.Response(404, json={"code": "NotFound"})

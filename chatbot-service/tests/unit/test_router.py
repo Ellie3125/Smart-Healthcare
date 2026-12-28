@@ -34,7 +34,8 @@ def test_red_flags_always_win(tables, text):
 
 @pytest.mark.parametrize(
     "text",
-    ["Tôi đau bụng thì uống thuốc gì?", "kê đơn cho tôi thuốc ho", "tôi bị bệnh gì vậy", "có phải bị viêm dạ dày không"],
+    ["Tôi đau bụng thì uống thuốc gì?", "kê đơn cho tôi thuốc ho", "tôi bị bệnh gì vậy", "có phải bị viêm dạ dày không",
+     "chuẩn đoán bệnh giúp tôi", "kết quả xét nghiệm này có nguy hiểm không"],
 )
 def test_medical_advice_is_refused(tables, text):
     routed = r(tables, text)
@@ -101,6 +102,10 @@ def test_specialty_names_only_come_from_table(tables):
         ("tôi đã thanh toán chưa", "VIEW_EXAM_PAYMENT"),
         ("xem lịch sử khám của tôi", "VIEW_VISIT_HISTORY"),
         ("lần khám trước của con tôi", "VIEW_VISIT_HISTORY"),
+        ("hết quả của nguyên văn giáo sư chuẩn đoán là gì", "VIEW_VISIT_HISTORY"),  # câu gõ sai thật trên Staging
+        ("bác sĩ chẩn đoán mình bị gì hôm trước", "VIEW_VISIT_HISTORY"),
+        ("cho xem lại kết quả khám", "VIEW_VISIT_HISTORY"),
+        ("ket qua xet nghiem cua toi", "VIEW_VISIT_HISTORY"),
         ("đặt lịch khám thứ sáu này", "SEARCH_SLOTS"),
         ("xin chào", "HELP"),
     ],

@@ -69,11 +69,13 @@ class RefundOut(_Out):
 
 
 class VisitOut(_Out):
-    """Một lượt khám, chỉ phần tóm tắt. Không giữ chẩn đoán, đơn thuốc hay kết quả: chatbot hướng bệnh nhân sang mục Hồ sơ khám
-    (dữ liệu y tế do bác sĩ công bố, model không diễn giải)."""
+    """Một lượt khám, chỉ phần tóm tắt. Không giữ chẩn đoán, đơn thuốc hay kết quả: web đọc các nội dung đó thẳng từ .NET
+    khi bệnh nhân bấm "Xem kết quả" (dữ liệu y tế do bác sĩ công bố, model không thấy và không diễn giải)."""
 
+    encounter_id: UUID
     checked_in_at_utc: datetime
     doctor_name: str | None
     specialty_name: str | None
     status: str
     has_prescription: bool
+    is_published: bool

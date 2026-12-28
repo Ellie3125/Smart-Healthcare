@@ -49,6 +49,7 @@ Suggestion = Literal[
     "CANCEL",
     "VIEW_TICKET",
     "VIEW_EXAM_PAYMENT",
+    "VIEW_VISIT_HISTORY",
     "SUGGEST_SPECIALTY",
 ]
 
@@ -146,14 +147,16 @@ class Proposal(_Camel):
 
 
 class TurnOption(_Camel):
-    """Lựa chọn bấm được trên khung chat (bác sĩ, lịch hẹn, chuyên khoa). Số suất chỉ để tham khảo."""
+    """Lựa chọn bấm được trên khung chat (bác sĩ, lịch hẹn, chuyên khoa, lần khám). Số suất chỉ để tham khảo.
+    Lần khám chỉ có Id: web đọc nội dung kết quả thẳng từ .NET, không qua chatbot."""
 
-    kind: Literal["Doctor", "Appointment", "Specialty"]
+    kind: Literal["Doctor", "Appointment", "Specialty", "Encounter"]
     label: str
     specialty_code: str | None = None
     doctor_id: UUID | None = None
     service_date: date | None = None
     appointment_id: UUID | None = None
+    encounter_id: UUID | None = None
     proposal: Proposal | None = None
 
 

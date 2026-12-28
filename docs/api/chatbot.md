@@ -1,6 +1,6 @@
 # Contract chatbot
 
-- contract_version: **v0.5** (§3 đã có trên dev 18/11/2026; §4 trưởng nhóm chốt 27/12/2026)
+- contract_version: **v0.6** (§3 đã có trên dev 18/11/2026; §4 trưởng nhóm chốt 27/12/2026; xem kết quả khám §5.1 chốt 29/12/2026)
 - Người giữ: theo ownership.md mục 1. Task: CB-00. Bên dùng: CB-01..CB-11 (dịch vụ chatbot), CB-08 (giao diện chat trên web bệnh nhân).
 - Nguồn: Phạm vi nghiệp vụ v2.13 §1, §2.1–2.2, §7; Giải pháp kỹ thuật v2.14 §2.1, §11.1–11.7; Kiến trúc hệ thống §8.7; luật BOT-01..BOT-12 (`docs/ai/instructions/chatbot-langchain-ollama.md`).
 - Dựa trên: `docs/api/scheduling.md` v0.2 Approved, `docs/api/identity.md` (dev 1026563), `docs/conventions.md` (ProblemDetails + `code`, JSON camelCase, UTC ISO-8601 có `Z`, ngày `yyyy-MM-dd`, `Idempotency-Key`).
@@ -61,7 +61,7 @@ Body:
 ```
 - `proposal`: `Proposal` (§4.1) khi lượt này đã xác định đúng một việc cần xác nhận; web bệnh nhân hiển thị thẻ.
 - `emergency` (bool, mặc định `false`): `true` khi câu có dấu hiệu cấp cứu (intent `EMERGENCY`, BOT-12). .NET bỏ `intent` nhưng giữ trường này; web hiện nút gọi 115 và không hiện nút đặt lịch.
-- `options`: lựa chọn bấm được (bác sĩ, lịch hẹn, chuyên khoa); có `proposal` thì bấm là mở thẻ xác nhận, không thì gửi lượt mới. Nút "Đổi lịch" gửi `text` "đổi lịch <mã lịch hẹn>". Số suất chỉ để tham khảo (Giải pháp §11.6).
+- `options`: lựa chọn bấm được (bác sĩ, lịch hẹn, chuyên khoa, lần khám `kind=Encounter` có `encounterId`); có `proposal` thì bấm là mở thẻ xác nhận, không thì gửi lượt mới. Nút "Đổi lịch" gửi `text` "đổi lịch <mã lịch hẹn>". Số suất chỉ để tham khảo (Giải pháp §11.6).
 - 503 `ChatbotUnavailable`: Colab tắt, lỗi kết nối, 401 từ ngrok hoặc quá `OLLAMA_TIMEOUT_SECONDS`; lượt dừng, không gọi công cụ thay đổi dữ liệu (Giải pháp §11.7.5). Câu đi đường tắt (BOT-11) vẫn trả lời được khi model tạm ngưng.
 - 404 `ConversationNotFound`: `conversationId` không thuộc `userId` hoặc đã hết hạn (§3.3).
 - 401 `SessionExpired`: API .NET trả 401 với token được chuyển; .NET trả lại cho web bệnh nhân để đăng nhập lại.
@@ -163,7 +163,7 @@ Công cụ gọi REST API công khai của .NET với header `Authorization` c�
 | CANCEL | `change_appointment("cancel", appointment_date_text?)`, `choose_option(number)` | `GET .../patient/appointments` | **Có** (§4) |
 | VIEW_TICKET | `get_appointment(appointment_id)` | `GET /api/scheduling/patient/appointments/{appointmentId}`: mã lịch hẹn, số thứ tự sau check in | **Thiếu**: E2; số thứ tự phụ thuộc W3-02 và Q1 scheduling |
 | VIEW_EXAM_PAYMENT | `get_exam_payment(appointment_id \| booking_attempt_id)` | `GET /api/billing/patient/exam-payments?bookingAttemptId` | **Thiếu**: E3 (Billing, ngoài vùng) |
-| VIEW_VISIT_HISTORY | `get_visit_history()` (hồ sơ của cuộc trò chuyện) | `GET /api/documents/patient/encounters?patientProfileId&page=1&pageSize=5` | **Có** (dev). .NET kiểm `ClinicalRecords`: hồ sơ chưa xác minh hoặc không thuộc tài khoản → 403, chatbot trả câu "chưa được xác minh". Chỉ tóm tắt: ngày, bác sĩ, khoa, trạng thái, có đơn thuốc hay không; không đưa chẩn đoán (`primaryDiagnosis`), đơn thuốc, kết quả CLS vào câu trả lời hay model, hướng sang mục Hồ sơ khám (mặc định 18/11/2026, chờ trưởng nhóm duyệt cùng contract). Xem hồ sơ khác của cùng tài khoản (ví dụ cha xem của con): chọn hồ sơ đó trên web, mở cuộc trò chuyện mới (Q-C2) |
+| VIEW_VISIT_HISTORY | `get_visit_history()` (hồ sơ của cuộc trò chuyện) | `GET /api/documents/patient/encounters?patientProfileId&page=1&pageSize=5` | **Có** (dev). .NET kiểm `ClinicalRecords`: hồ sơ chưa xác minh hoặc không thuộc tài khoản → 403, chatbot trả câu "chưa được xác minh". Chỉ tóm tắt: ngày, bác sĩ, khoa, trạng thái, có đơn thuốc hay không; không đưa chẩn đoán (`primaryDiagnosis`), đơn thuốc, kết quả CLS vào câu trả lời hay model. Lần khám đã công bố (`isPublished`) trả thêm option `Encounter`; bệnh nhân bấm "Xem kết quả" thì **web** gọi `GET /api/documents/patient/encounters/{id}` bằng phiên của họ và hiện nguyên văn, .NET kiểm quyền; nội dung không qua dịch vụ chatbot, model hay bộ nhớ đoạn chat (chốt 29/12/2026). Lời tự do của model nhắc tới chẩn đoán, kết luận, đơn thuốc, xét nghiệm bị thay bằng câu mẫu. Xem hồ sơ khác của cùng tài khoản (ví dụ cha xem của con): chọn hồ sơ đó trên web, mở cuộc trò chuyện mới (Q-C2) |
 | HOSPITAL_INFO | `get_hospital_info()` (tìm bằng câu gốc của bệnh nhân) | Không gọi API: tra `config/hospital_info.yaml`, trả nguyên văn mục khớp kèm tên mục; không chắc thì hỏi lại bằng tên mục; không có thì nói chưa có thông tin | **Có**, nội dung đã duyệt 28/12/2026 |
 | SUGGEST_SPECIALTY | không gọi API nghiệp vụ; tra bảng YAML (CB-06), rồi `list_specialties()` khi không khớp | `GET /api/patient/catalog/specialties` | **Thiếu**: E5 (Identity, ngoài vùng) |
 | OUT_OF_SCOPE | không có công cụ | — | — |
@@ -187,7 +187,7 @@ Bộ định tuyến Python chạy trước model (BOT-11, Giải pháp §11.3.5
 
 ### 6.2 Mã nút gợi ý (`suggestion`)
 
-`SEARCH_SLOTS` ("Tìm lịch khám"), `VIEW_APPOINTMENTS` ("Xem lịch của tôi"), `RESCHEDULE` ("Đổi lịch"), `CANCEL` ("Hủy lịch"), `VIEW_TICKET` ("Xem vé"), `VIEW_EXAM_PAYMENT` ("Thanh toán khám"), `SUGGEST_SPECIALTY` ("Tôi nên khám khoa nào"). Nhãn hiển thị do web bệnh nhân giữ; mã trùng tên intent.
+`SEARCH_SLOTS` ("Tìm lịch khám"), `VIEW_APPOINTMENTS` ("Xem lịch của tôi"), `RESCHEDULE` ("Đổi lịch"), `CANCEL` ("Hủy lịch"), `VIEW_TICKET` ("Xem vé"), `VIEW_EXAM_PAYMENT` ("Thanh toán khám"), `VIEW_VISIT_HISTORY` ("Xem kết quả khám"), `SUGGEST_SPECIALTY` ("Tôi nên khám khoa nào"). Nhãn hiển thị do web bệnh nhân giữ; mã trùng tên intent.
 
 ## 7. Dữ liệu không được gửi tới model, không ghi log
 
@@ -223,3 +223,4 @@ Access token, `userId`, `patientId`, `conversationId`, CCCD, số điện thoạ
 | v0.3 Draft | 18/11/2026 | Thêm intent `VIEW_VISIT_HISTORY` và công cụ `get_visit_history` đọc tóm tắt lịch sử khám qua API bệnh nhân có sẵn, bằng token người dùng; web bệnh nhân cần nhãn cho intent mới |
 | v0.4 | 27/12/2026 | §4 viết lại: thẻ xác nhận `Proposal`, web gọi API đặt/đổi/hủy có sẵn; bỏ E1 và phương án lưu đề nghị; thêm `options[].proposal`; công cụ `change_appointment`, `choose_option` |
 | v0.5 | 27/12/2026 | Thêm intent `HOSPITAL_INFO` và công cụ `get_hospital_info` tra quy định, hướng dẫn chung. Không đổi API .NET và web |
+| v0.6 | 29/12/2026 | Option `Encounter` và nút `VIEW_VISIT_HISTORY` để xem lại kết quả đã công bố; web đọc nội dung thẳng từ .NET. Không đổi API .NET |

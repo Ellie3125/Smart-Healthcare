@@ -25,6 +25,7 @@ export type ChatSuggestionCode =
   | 'VIEW_APPOINTMENTS'
   | 'VIEW_TICKET'
   | 'VIEW_EXAM_PAYMENT'
+  | 'VIEW_VISIT_HISTORY'
   | 'RESCHEDULE'
   | 'CANCEL'
   | 'SUGGEST_SPECIALTY';
@@ -46,14 +47,15 @@ export interface ChatProposal {
   result?: string;
 }
 
-/** Lựa chọn bấm được: bác sĩ (đặt lịch), lịch hẹn, chuyên khoa. Số suất trong nhãn chỉ để tham khảo. */
+/** Lựa chọn bấm được: bác sĩ (đặt lịch), lịch hẹn, chuyên khoa, lần khám đã công bố kết quả. Số suất trong nhãn chỉ để tham khảo. */
 export interface ChatOption {
-  kind: 'Doctor' | 'Appointment' | 'Specialty';
+  kind: 'Doctor' | 'Appointment' | 'Specialty' | 'Encounter';
   label: string;
   specialtyCode?: string | null;
   doctorId?: string | null;
   serviceDate?: string | null;
   appointmentId?: string | null;
+  encounterId?: string | null;
   /** Có thì nút trên lựa chọn mở thẻ này; lịch không đổi/hủy được thì không có. */
   proposal?: ChatProposal | null;
 }

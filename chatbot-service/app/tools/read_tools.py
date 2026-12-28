@@ -107,11 +107,13 @@ class ReadTools:
         )
         return [
             VisitOut(
+                encounter_id=item["id"],
                 checked_in_at_utc=item["serviceDate"],
                 doctor_name=item.get("doctorName"),
                 specialty_name=item.get("specialtyName"),
                 status=item["status"],
                 has_prescription=bool(item.get("hasPrescription")),
+                is_published=bool(item.get("isPublished")),
             )
             for item in page.get("items", [])
         ]

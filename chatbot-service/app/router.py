@@ -2,7 +2,8 @@
 
 Thứ tự kiểm cố định:
   1. Dấu hiệu nguy hiểm — luôn trước tiên, kể cả khi câu cũng khớp chuyên khoa hay intent (§11.3.4 bước 2).
-  2. Hỏi tư vấn chuyên môn (chẩn đoán, thuốc, kê đơn, xét nghiệm) — từ chối (Phạm vi §2.2).
+  2. Hỏi bác sĩ đã chẩn đoán gì — mở các lần khám để xem kết quả đã công bố.
+     Hỏi tư vấn chuyên môn (chẩn đoán, thuốc, kê đơn, xét nghiệm) — từ chối (Phạm vi §2.2).
   3. Hỏi quy định bằng cụm từ đã khai ("hủy lịch có được hoàn tiền không") — trả lời ngay, trước khi hiểu nhầm thành lệnh hủy.
      Chào hỏi / hỏi chatbot làm được gì.
   4. Trả lời cho lượt trước: "chọn 2" với danh sách vừa hiện; "đồng ý"/"thôi" khi có thẻ chờ (không thực thi gì, BOT-05).
@@ -54,6 +55,8 @@ def route(tables: Tables, state: ChatState, text: str | None, suggestion: Sugges
 
     if message.any(tables.red_flags):
         return Routed("SHORTCUT", "EMERGENCY")
+    if message.any(tables.past_diagnosis):
+        return Routed("SHORTCUT", "VIEW_VISIT_HISTORY")
     if message.any(tables.medical_advice):
         return Routed("SHORTCUT", "OUT_OF_SCOPE")
     if topic := tables.info.shortcut(message):
