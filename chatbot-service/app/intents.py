@@ -163,14 +163,19 @@ class ToolIntentHandler:
         if not visits:
             return TurnResponse(reply=self._t.template("visits_none"), intent="VIEW_VISIT_HISTORY"), _done("VIEW_VISIT_HISTORY")
         labels = self._t.routing.visit_status_labels
-        lines = []
+        lines, options = [], []
         for v in sorted(visits, key=lambda v: v.checked_in_at_utc, reverse=True):
+            day = v.checked_in_at_utc.astimezone(VIETNAM).strftime("%d/%m/%Y")
             parts = [v.doctor_name or "bác sĩ phụ trách", v.specialty_name, labels.get(v.status, v.status)]
             if v.has_prescription:
                 parts.append("có đơn thuốc")
-            lines.append(f"• {v.checked_in_at_utc.astimezone(VIETNAM).strftime('%d/%m/%Y')}: {', '.join(p for p in parts if p)}.")
-        reply = "\n".join([self._t.template("visits_header"), *lines, self._t.template("visits_hint")])
-        return TurnResponse(reply=reply, intent="VIEW_VISIT_HISTORY"), _done("VIEW_VISIT_HISTORY")
+            lines.append(f"• {day}: {', '.join(p for p in parts if p)}.")
+            if v.is_published:
+                label = " – ".join(p for p in (day, v.doctor_name, v.specialty_name) if p)
+                options.append(TurnOption(kind="Encounter", encounter_id=v.encounter_id, label=label))
+        hint = self._t.template("visits_hint" if options else "visits_unpublished")
+        reply = "\n".join([self._t.template("visits_header"), *lines, hint])
+        return TurnResponse(reply=reply, intent="VIEW_VISIT_HISTORY", options=options), _done("VIEW_VISIT_HISTORY")
 
     async def _cancel(self, slots: dict, ctx: ChatContext, today: date) -> tuple[TurnResponse, ChatState]:
         changeable = await self._changeable(ctx, today)
@@ -218,6 +223,10 @@ class ToolIntentHandler:
         ]
         doctors = sorted(doctors, key=lambda d: d.doctor_id != old.doctor_id)[:MAX_OPTIONS]
         values = {"date": format_date(service_date), "number": old.appointment_number, "specialty": f" {specialty}" if specialty else ""}
+        if not doctors and service_date == old.service_date:  # bác sĩ của chính lịch này có thể còn suất: không nói là hết
+            reply = self._t.template("reschedule_same_day", **values, doctor=old.doctor_name or "bác sĩ hiện tại",
+                                     examples=date_examples(today, skip=old.service_date))
+            return TurnResponse(reply=reply, intent="RESCHEDULE"), waiting
         if not doctors:
             return TurnResponse(reply=self._t.template("reschedule_no_doctor", **values), intent="RESCHEDULE"), waiting
         options = [_doctor_option(d, _doctor_card(d, old)) for d in doctors]

@@ -42,6 +42,10 @@ REQUIRED_TEMPLATES = (
     "reschedule_ask_date",
     "reschedule_options",
     "reschedule_no_doctor",
+    "reschedule_same_day",
+    "visits_hint",
+    "visits_unpublished",
+    "record_free",
     "pick_out_of_range",
     "proposal_ready",
     "proposal_press_button",
@@ -95,6 +99,8 @@ class SpecialtyTable(_Strict):
 class RoutingTable(_Strict):
     version: str
     medical_advice: list[str] = Field(min_length=1)
+    past_diagnosis: list[str] = Field(min_length=1)
+    record_words: list[str] = Field(min_length=1)
     help: list[str] = []
     confirm: list[str] = Field(min_length=1)
     decline: list[str] = Field(min_length=1)
@@ -123,6 +129,8 @@ class Tables:
         self.red_flags = [Phrase.of(p) for p in specialties.red_flags]
         self.symptom_words = [Phrase.of(p) for p in specialties.symptom_words]
         self.medical_advice = [Phrase.of(p) for p in routing.medical_advice]
+        self.past_diagnosis = [Phrase.of(p) for p in routing.past_diagnosis]
+        self.record_words = [Phrase.of(p) for p in routing.record_words]
         self.help = [Phrase.of(p) for p in routing.help]
         self.confirm = [Phrase.of(p) for p in routing.confirm]
         self.decline = [Phrase.of(p) for p in routing.decline]

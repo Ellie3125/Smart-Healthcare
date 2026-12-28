@@ -131,6 +131,15 @@ def test_long_answer_without_tool_is_replaced_by_refusal(tmp_path):
     assert short["reply"].startswith("Bạn muốn khám ngày nào? Ví dụ: ngày mai (18/11)")
 
 
+def test_model_never_states_a_diagnosis_by_itself(tmp_path):
+    """Trên Staging model ghép trạng thái lượt khám thành "GS. BS ... đã chẩn đoán: đang chờ kết quả cận lâm sàng"."""
+    invented = 'BS Nguyễn Văn A đã chẩn đoán: "đang chờ kết quả cận lâm sàng".'
+    model = ScriptedModel(script=[AIMessage(content=invented)], seen=[])
+    with app_with(tmp_path, model) as c:
+        reply = say(c, str(uuid.uuid4()), "ông bác sĩ hôm nọ bảo sao nhỉ").json()["reply"]
+    assert "Nguyễn Văn A" not in reply and "Xem kết quả khám" in reply
+
+
 def test_empty_model_answer_gets_not_understood_with_suggestions(tmp_path):
     model = ScriptedModel(script=[AIMessage(content="")], seen=[])
     with app_with(tmp_path, model) as c:

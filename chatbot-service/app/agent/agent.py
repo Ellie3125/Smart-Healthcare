@@ -22,7 +22,9 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from app.agent.memory import ShortTermWindow
 from app.agent.prompt import SYSTEM_PROMPT
 from app.backend import SessionExpired
+from app.config_tables import Tables
 from app.schemas import ChatContext, ChatState, Intent, Stage, TurnResponse
+from app.textnorm import Message
 from app.turns import ChatbotUnavailable
 
 log = logging.getLogger("chatbot.agent")
@@ -46,11 +48,11 @@ class AgentChatState(AgentState):
 
 class LangChainAgent:
     def __init__(self, model: BaseChatModel, tools: list, checkpointer: BaseCheckpointSaver, timeout_seconds: float,
-                 max_messages: int, fallback_reply: str, off_topic_reply: str) -> None:
+                 max_messages: int, tables: Tables) -> None:
         self._checkpointer = checkpointer
         self._timeout = timeout_seconds
-        self._fallback = fallback_reply
-        self._off_topic = off_topic_reply
+        self._tables = tables
+        self._fallback = tables.template("not_understood")
         self._graph = create_agent(
             model=model,
             tools=tools,
@@ -87,12 +89,20 @@ class LangChainAgent:
         free_text = "" if turn.replies else _last_ai_text(result["messages"])
         if free_text and (len(free_text) > MAX_FREE_REPLY_CHARS or free_text.count("\n") >= MAX_FREE_REPLY_LINES):
             log.info("Thay câu trả lời dài không qua công cụ (%d ký tự) bằng câu từ chối", len(free_text))
-            free_text = self._off_topic
+            free_text = self._tables.template("out_of_scope_free")
+        about_record = Message.of(free_text).any(self._tables.record_words)
+        if about_record:
+            log.info("Thay lời model nói về chẩn đoán hoặc kết quả bằng câu mẫu")
+            free_text = self._tables.template("record_free")
         reply = "\n".join(turn.replies) or free_text or self._fallback
         intent = turn.intents[-1] if turn.intents else None
-        suggestions = [] if turn.replies else ["SEARCH_SLOTS", "VIEW_APPOINTMENTS", "SUGGEST_SPECIALTY"]
+        suggestions = []
+        if about_record:
+            suggestions = ["VIEW_VISIT_HISTORY"]
+        elif reply == self._fallback:
+            suggestions = ["SEARCH_SLOTS", "VIEW_APPOINTMENTS", "SUGGEST_SPECIALTY"]
         response = TurnResponse(reply=reply, intent=intent, options=turn.options[:MAX_OPTIONS], proposal=turn.proposal,
-                                suggestions=suggestions if reply == self._fallback else [])
+                                suggestions=suggestions)
         # Không gọi công cụ (hỏi thêm về danh sách vừa hiện): giữ State để "chọn 2" ở lượt sau vẫn hiểu được.
         new_state: ChatState = turn.state or state
         return response, new_state

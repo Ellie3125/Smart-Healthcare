@@ -7,6 +7,7 @@ import { patientGet } from '../../shared/lib/http';
 import { Banner, Button, Select, Skeleton, useToast } from '../../shared/ui';
 import { extractPatientError } from '../../shared/lib/errors';
 import { loadChat, saveChat, withResult } from './chatStorage';
+import { EncounterResult } from './EncounterResult';
 import { ProposalCard } from './ProposalCard';
 import type { ChatMessage, ChatOption, ChatProposal, ChatSuggestionCode, ChatTurnReply } from '../../types/assistant';
 
@@ -22,6 +23,7 @@ const SUGGESTION_LABELS: Record<ChatSuggestionCode, string> = {
   VIEW_APPOINTMENTS: 'Xem lịch của tôi',
   VIEW_TICKET: 'Xem vé',
   VIEW_EXAM_PAYMENT: 'Thanh toán khám',
+  VIEW_VISIT_HISTORY: 'Xem kết quả khám',
   RESCHEDULE: 'Đổi lịch',
   CANCEL: 'Hủy lịch',
   SUGGEST_SPECIALTY: 'Tôi nên khám khoa nào',
@@ -30,7 +32,7 @@ const ALL_SUGGESTIONS = Object.keys(SUGGESTION_LABELS) as ChatSuggestionCode[];
 const TEXT_MAX_LENGTH = 1000;
 
 const WELCOME =
-  'Xin chào! Mình là trợ lý Smart Healthcare. Mình giúp bạn tìm, đặt, đổi, hủy lịch khám, xem vé, phí khám và gợi ý chuyên khoa. ' +
+  'Xin chào! Mình là trợ lý Smart Healthcare. Mình giúp bạn tìm, đặt, đổi, hủy lịch khám, xem vé, phí khám, kết quả khám và gợi ý chuyên khoa. ' +
   'Mình không chẩn đoán bệnh; lịch chỉ thay đổi khi bạn bấm nút trên thẻ xác nhận.';
 const UNAVAILABLE_REPLY =
   'Trợ lý đang tạm ngưng. Bạn vẫn có thể đặt lịch và tra cứu trực tiếp trên web, hoặc thử lại sau ít phút.';
@@ -515,6 +517,20 @@ const OptionCard: React.FC<{
           ) : null}
         </div>
         {proposal && open ? renderCard(proposal) : null}
+      </div>
+    );
+  }
+  if (option.kind === 'Encounter' && option.encounterId) {
+    return (
+      <div className="rounded-xl bg-surface-container-low/80 p-3 text-sm leading-6">
+        <p>{option.label}</p>
+        {open ? (
+          <EncounterResult encounterId={option.encounterId} />
+        ) : (
+          <button type="button" onClick={() => setOpen(true)} className={`mt-2 ${linkClass}`}>
+            Xem kết quả
+          </button>
+        )}
       </div>
     );
   }

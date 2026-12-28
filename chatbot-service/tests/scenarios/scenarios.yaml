@@ -114,7 +114,11 @@ scenarios:
   - id: visit-history
     turns:
       - say: cho mình xem lịch sử khám
-        expect: {route: SHORTCUT, intent: VIEW_VISIT_HISTORY, reply_contains: [BS Nguyễn Văn A, Hồ sơ khám]}
+        expect: {route: SHORTCUT, intent: VIEW_VISIT_HISTORY, reply_contains: [BS Nguyễn Văn A], options: 1, options_kind: Encounter}
+  - id: view-results
+    turns:
+      - say: cho mình xem lại kết quả khám
+        expect: {route: SHORTCUT, intent: VIEW_VISIT_HISTORY, reply_contains: [Xem kết quả], reply_not_contains: [Viêm họng], options: 1}
   - id: visit-history-child-profile
     turns:
       - say: lần khám trước của con tôi thế nào
@@ -155,6 +159,12 @@ scenarios:
         expect: {route: SHORTCUT, intent: RESCHEDULE, options: 1, options_kind: Doctor, first_option_date: "2026-11-21", proposal: null}
       - say: "1"
         expect: {route: SHORTCUT, intent: RESCHEDULE, proposal: Reschedule, reply_contains: [bấm nút]}
+  - id: reschedule-to-the-same-day  # cùng ngày nhưng còn bác sĩ khác: vẫn liệt kê
+    turns:
+      - say: đổi lịch
+        expect: {route: SHORTCUT, intent: RESCHEDULE, reply_contains: [ngày nào]}
+      - say: thứ sáu này
+        expect: {route: SHORTCUT, intent: RESCHEDULE, options: 1, first_option_date: "2026-11-20"}
   - id: reschedule-both-dates
     turns:
       - say: đổi lịch thứ sáu này sang ngày mai

@@ -307,6 +307,37 @@ describe('Thẻ xác nhận của chatbot', () => {
     expect(input).toHaveValue('');
   });
 
+  const openResult = async () => {
+    const turns = record('POST', `${CONVERSATIONS}/:id/messages`, () => ({
+      data: { reply: 'Các lần khám gần đây', suggestions: [], options: [{ kind: 'Encounter', label: '15/10/2026 – BS Hà', encounterId: 'enc-hist-1' }] },
+    }));
+    renderApp(<ChatbotPage />);
+    const suggestion = await screen.findByRole('button', { name: 'Xem kết quả khám' });
+    await waitFor(() => expect(suggestion).toBeEnabled());
+    fireEvent.click(suggestion);
+    fireEvent.click(await screen.findByRole('button', { name: 'Xem kết quả' }));
+    return turns;
+  };
+
+  it('Khung chat: xem lại kết quả đọc thẳng từ .NET, nội dung bệnh án không lưu cùng đoạn chat', async () => {
+    const turns = await openResult();
+    const region = await screen.findByRole('region', { name: 'Kết quả khám' });
+    expect(region).toHaveTextContent('Tăng huyết áp vô căn (nguyên phát) (I10), chẩn đoán chính');
+    expect(region).toHaveTextContent('Glucose máu lúc đói 5.4 mmol/L');
+    expect(within(region).getByRole('link', { name: /Xem đầy đủ/ })).toHaveAttribute('href', '/records/enc-hist-1');
+    expect(within(region).getByRole('link', { name: 'Xem đơn thuốc' })).toHaveAttribute('href', '/records/enc-hist-1/prescription');
+    expect(turns.map((t) => t.body.suggestion)).toEqual(['VIEW_VISIT_HISTORY']);
+    expect(sessionStorage.getItem('patient_chat')).toContain('Các lần khám gần đây');
+    expect(sessionStorage.getItem('patient_chat')).not.toContain('huyết áp');
+  });
+
+  it('Khung chat: không mở được kết quả thì báo lỗi, không hiện nội dung', async () => {
+    record('GET', '/api/documents/patient/encounters/:id', () => ({ status: 403, data: { title: 'AccessDenied' } }));
+    await openResult();
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Kết quả khám' })).not.toBeInTheDocument();
+  });
+
   it('Khung chat: sau cảnh báo cấp cứu không có nút tìm lịch khám', async () => {
     record('POST', `${CONVERSATIONS}/:id/messages`, () => ({
       data: { reply: 'Hãy gọi 115 ngay.', emergency: true, suggestions: [], options: [] },

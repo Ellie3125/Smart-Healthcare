@@ -153,7 +153,9 @@ def test_reschedule_never_offers_the_current_doctor_and_day(tmp_path, chat):
     same["doctorId"] = fake.doctor_ids[0]
     fake.more_appointments = [same]
     body = chat(f"đổi lịch {SECOND} sang 25/11", fake=fake)
-    assert body["options"] == [] and "cùng mức phí" in body["reply"]
+    assert body["options"] == []
+    # Bác sĩ đó vẫn còn suất: phải nói lịch đã ở ngày này, không báo hết bác sĩ.
+    assert "đã ở ngày 25/11/2026 với BS Trần Thị Da" in body["reply"] and "không còn bác sĩ" not in body["reply"]
 
 
 # ---------- Xác nhận bằng chữ không thực thi ----------
