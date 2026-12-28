@@ -7,6 +7,7 @@ import { patientGet } from '../../shared/lib/http';
 import { Banner, Button, Select, Skeleton, useToast } from '../../shared/ui';
 import { extractPatientError } from '../../shared/lib/errors';
 import { loadChat, saveChat, withResult } from './chatStorage';
+import { EncounterResult } from './EncounterResult';
 import { ProposalCard } from './ProposalCard';
 import type { ChatMessage, ChatOption, ChatProposal, ChatSuggestionCode, ChatTurnReply } from '../../types/assistant';
 
@@ -19,18 +20,22 @@ interface ProfileMini {
 /** Nhãn nút gợi ý; mã trùng intent của chatbot (contract §6.2). */
 const SUGGESTION_LABELS: Record<ChatSuggestionCode, string> = {
   SEARCH_SLOTS: 'Tìm lịch khám',
+  NEXT_STEP: 'Giờ tôi phải làm gì',
   VIEW_APPOINTMENTS: 'Xem lịch của tôi',
   VIEW_TICKET: 'Xem vé',
   VIEW_EXAM_PAYMENT: 'Thanh toán khám',
+  VIEW_VISIT_HISTORY: 'Xem kết quả khám',
   RESCHEDULE: 'Đổi lịch',
   CANCEL: 'Hủy lịch',
   SUGGEST_SPECIALTY: 'Tôi nên khám khoa nào',
 };
 const ALL_SUGGESTIONS = Object.keys(SUGGESTION_LABELS) as ChatSuggestionCode[];
+const PAGE_PATHS = { TODAY_JOURNEY: '/today-journey', CLS_PAYMENTS: '/cls-payments' };
 const TEXT_MAX_LENGTH = 1000;
 
 const WELCOME =
-  'Xin chào! Mình là trợ lý Smart Healthcare. Mình giúp bạn tìm, đặt, đổi, hủy lịch khám, xem vé, phí khám và gợi ý chuyên khoa. ' +
+  'Xin chào! Mình là trợ lý Smart Healthcare. Bạn cứ gõ như nói chuyện, ví dụ “da liễu sớm nhất tuần này, dưới 200 nghìn”, ' +
+  '“đặt khám cho con tôi ngày mai”, “giờ tôi phải làm gì”. Mình cũng giúp đổi, hủy lịch, xem vé, phí khám, kết quả khám và gợi ý chuyên khoa. ' +
   'Mình không chẩn đoán bệnh; lịch chỉ thay đổi khi bạn bấm nút trên thẻ xác nhận.';
 const UNAVAILABLE_REPLY =
   'Trợ lý đang tạm ngưng. Bạn vẫn có thể đặt lịch và tra cứu trực tiếp trên web, hoặc thử lại sau ít phút.';
@@ -304,7 +309,7 @@ export const ChatbotWorkspace: React.FC<{ compact?: boolean }> = ({ compact = fa
                   key={msg.id}
                   message={msg}
                   compact={compact}
-                  patientName={profiles.find((p) => p.patientId === msg.patientId)?.fullName ?? ''}
+                  nameOf={(patientId) => profiles.find((p) => p.patientId === patientId)?.fullName ?? ''}
                   onAsk={(text) => sendText(text, false)}
                   onDone={(proposal, result) => markDone(msg.id, proposal, result)}
                   disabled={!canSend}
@@ -377,21 +382,24 @@ export const ChatbotWorkspace: React.FC<{ compact?: boolean }> = ({ compact = fa
 const MessageBubble: React.FC<{
   message: ChatMessage;
   compact: boolean;
-  patientName: string;
+  nameOf: (patientId: string) => string;
   onAsk: (text: string) => void;
   onDone: (proposal: ChatProposal, result: string) => void;
   disabled: boolean;
   modelUnavailable: boolean;
-}> = ({ message, compact, patientName, onAsk, onDone, disabled, modelUnavailable }) => {
+}> = ({ message, compact, nameOf, onAsk, onDone, disabled, modelUnavailable }) => {
   const isUser = message.role === 'user';
-  const renderCard = (proposal: ChatProposal) => (
-    <ProposalCard
-      proposal={proposal}
-      patientId={message.patientId ?? ''}
-      patientName={patientName}
-      onDone={(result) => onDone(proposal, result)}
-    />
-  );
+  const renderCard = (proposal: ChatProposal) => {
+    const patientId = proposal.patientId ?? message.patientId ?? '';
+    return (
+      <ProposalCard
+        proposal={proposal}
+        patientId={patientId}
+        patientName={nameOf(patientId)}
+        onDone={(result) => onDone(proposal, result)}
+      />
+    );
+  };
   const textSize = compact ? 'text-sm' : 'text-[15px] leading-7';
   if (isUser) {
     return (
@@ -516,6 +524,39 @@ const OptionCard: React.FC<{
         </div>
         {proposal && open ? renderCard(proposal) : null}
       </div>
+    );
+  }
+  if (option.kind === 'Encounter' && option.encounterId) {
+    return (
+      <div className="rounded-xl bg-surface-container-low/80 p-3 text-sm leading-6">
+        <p>{option.label}</p>
+        {open ? (
+          <EncounterResult encounterId={option.encounterId} />
+        ) : (
+          <button type="button" onClick={() => setOpen(true)} className={`mt-2 ${linkClass}`}>
+            Xem kết quả
+          </button>
+        )}
+      </div>
+    );
+  }
+  if (option.kind === 'Page' && option.page) {
+    return (
+      <Link to={PAGE_PATHS[option.page]} className={linkClass}>
+        {option.label}
+      </Link>
+    );
+  }
+  if (option.kind === 'Profile') {
+    return (
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => onAsk(`đặt lịch cho ${option.label}`)}
+        className="w-full rounded-xl bg-surface-container-low/80 p-3 text-left text-sm leading-6 transition-colors hover:bg-primary-container disabled:cursor-not-allowed disabled:opacity-60"
+      >
+        {option.label}
+      </button>
     );
   }
   if (option.kind === 'Specialty') {

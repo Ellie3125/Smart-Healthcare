@@ -7,6 +7,7 @@ Ngày tính theo giờ Việt Nam (UTC+7, không có giờ mùa hè). Nhận: h�
 from __future__ import annotations
 
 import re
+import unicodedata
 from datetime import UTC, date, datetime, timedelta, timezone
 
 from app.config_tables import Tables
@@ -28,6 +29,14 @@ _WEEKDAY_PHRASES = [(day, [Phrase.of(p) for p in phrases]) for day, phrases in _
 _RELATIVE = [(0, ["hôm nay"]), (1, ["ngày mai", "sáng mai", "chiều mai"]), (2, ["ngày kia", "ngày mốt"])]
 _RELATIVE_PHRASES = [(offset, [Phrase.of(p) for p in phrases]) for offset, phrases in _RELATIVE]
 _NEXT_WEEK = [Phrase.of(p) for p in ("tuần sau", "tuần tới")]
+_WEEKEND = [Phrase.of("cuối tuần")]
+_THIS_WEEK = [Phrase.of(p) for p in ("tuần này", "trong tuần")]
+_SOON = [Phrase.of(p) for p in ("sớm nhất", "sớm nhất có thể", "càng sớm càng tốt", "mấy ngày tới", "vài ngày tới")]
+_CHEAPEST = [Phrase.of(p) for p in ("rẻ nhất", "phí thấp nhất", "giá thấp nhất")]
+RANGE_DAYS = 7  # .NET chỉ tìm bác sĩ theo từng ngày: mỗi ngày trong khoảng là một lời gọi
+_MAX_FEE = re.compile(
+    r"\b(?:dưới|duoi|không quá|khong qua|tối đa|toi da)\s+(\d+(?:[.,]\d+)*)\s*(k|nghìn|nghin|ngàn|ngan|triệu|trieu|tr|đồng|dong|đ|d|vnd)?(?!\w)"
+)
 _NUMERIC = re.compile(r"(?<!\d)(\d{1,2})\s*[/-]\s*(\d{1,2})(?:\s*[/-]\s*(\d{4}))?(?!\d)")
 _APPOINTMENT_NUMBER = re.compile(r"\bLH\d{6}-[0-9A-Z]{8}\b", re.IGNORECASE)
 # "chọn 2", "số 2", "đặt bác sĩ số 2", "2". "Thứ hai" là ngày trong tuần, không phải mục 2.
@@ -77,6 +86,43 @@ def parse_date(text: str, today: date) -> date | None:
                 target += timedelta(days=7)
             return target
     return None
+
+
+def parse_when(text: str, today: date) -> dict:
+    """Ngày khám (service_date) hoặc khoảng tối đa 7 ngày (date_from, date_to) khi câu nói "tuần này", "cuối tuần", "sớm nhất"...
+    Có ngày cụ thể thì theo ngày đó. Không nói gì về ngày → {}."""
+    if day := parse_date(text, today):
+        return {"service_date": day.isoformat()}
+    message = Message.of(text)
+    monday = today - timedelta(days=today.weekday())
+    next_week = message.any(_NEXT_WEEK)
+    if next_week:
+        monday += timedelta(days=7)
+    if message.any(_WEEKEND):
+        first, last = monday + timedelta(days=5), monday + timedelta(days=6)
+    elif next_week or message.any(_THIS_WEEK):
+        first, last = monday, monday + timedelta(days=6)
+    elif message.any(_SOON) or message.any(_CHEAPEST):
+        first, last = today, today + timedelta(days=RANGE_DAYS - 1)
+    else:
+        return {}
+    return {"date_from": max(first, today).isoformat(), "date_to": last.isoformat()}
+
+
+def parse_filters(text: str) -> dict:
+    """Điều kiện về phí khám trong câu: max_fee (đồng), cheapest (xếp theo phí). Số không rõ là tiền ("dưới 10 tuổi") thì bỏ qua."""
+    filters: dict = {}
+    if found := _MAX_FEE.search(unicodedata.normalize("NFC", text).lower()):
+        number, unit = found.groups()
+        if unit in ("triệu", "trieu", "tr"):
+            fee = int(float(number.replace(",", ".")) * 1_000_000) if number.count(".") + number.count(",") <= 1 else 0
+        else:
+            fee = int(re.sub(r"[.,]", "", number)) * (1000 if unit in ("k", "nghìn", "nghin", "ngàn", "ngan") else 1)
+        if fee >= 1000:
+            filters["max_fee"] = fee
+    if Message.of(text).any(_CHEAPEST):
+        filters["cheapest"] = True
+    return filters
 
 
 def _build(day: int, month: int, year: int | None, today: date) -> date | None:

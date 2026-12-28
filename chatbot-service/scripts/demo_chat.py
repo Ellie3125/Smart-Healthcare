@@ -29,6 +29,8 @@ SUGGESTIONS = {
     "/5": ("RESCHEDULE", "Đổi lịch"),
     "/6": ("CANCEL", "Hủy lịch"),
     "/7": ("SUGGEST_SPECIALTY", "Tôi nên khám khoa nào"),
+    "/8": ("VIEW_VISIT_HISTORY", "Xem kết quả khám"),
+    "/9": ("NEXT_STEP", "Giờ tôi phải làm gì"),
 }
 
 

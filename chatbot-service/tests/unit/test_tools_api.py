@@ -88,10 +88,20 @@ def test_visit_history_is_summary_only_for_this_profile(tmp_path, conversation):
     assert "10/11/2026: BS Nguyễn Văn A, Khoa Nội, đã khám xong, có đơn thuốc." in reply
     assert "02/10/2026: BS Trần Thị Da, Khoa Da liễu, đang chờ kết quả cận lâm sàng." in reply
     assert reply.index("10/11/2026") < reply.index("02/10/2026")  # mới nhất trước
-    assert "Hồ sơ khám" in reply
+    # Chỉ lần khám đã công bố mới có nút xem kết quả; web tự đọc nội dung bằng Id này.
+    assert [(o["kind"], o["encounterId"] is not None, o["label"]) for o in response["options"]] == [
+        ("Encounter", True, "10/11/2026 – BS Nguyễn Văn A – Khoa Nội")]
     # Chỉ tóm tắt: không nhắc chẩn đoán, không lộ mã nội bộ.
-    assert "Viêm họng" not in reply and "PK-" not in reply
+    assert "Viêm họng" not in str(response) and "PK-" not in str(response)
     assert [r.url.path for r in fake.requests] == ["/api/documents/patient/encounters"]
+
+
+def test_results_button_and_nothing_published_yet(tmp_path, conversation):
+    fake = FakeDotnet()
+    fake.encounters = fake.encounters[1:]
+    with client(tmp_path, fake) as c:
+        response = say(c, conversation, suggestion="VIEW_VISIT_HISTORY").json()
+    assert response["options"] == [] and "chưa công bố kết quả" in response["reply"]
 
 
 def test_visit_history_of_unverified_profile_explains_instead_of_guessing(tmp_path, conversation):

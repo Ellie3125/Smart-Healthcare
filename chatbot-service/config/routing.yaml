@@ -2,7 +2,23 @@
 # không gọi model (dưới khoảng 1 giây, chạy được cả khi model tạm ngưng). Câu không khớp mới cần model.
 # Sửa hành vi chatbot bằng cách sửa bảng này rồi chạy lại bộ kịch bản; không viết cứng trong code.
 # Quy ước so khớp như config/specialty_hints.yaml (có dấu so với có dấu; không dấu so với đã bỏ dấu; nguyên từ).
-version: "2026-12-27"
+version: "2026-12-29"
+
+# Hỏi bác sĩ ĐÃ chẩn đoán gì: mở kết quả đã công bố, không phải nhờ chatbot chẩn đoán. Kiểm trước medical_advice. "chuẩn đoán" là lỗi gõ hay gặp.
+past_diagnosis:
+  - chẩn đoán là gì
+  - chuẩn đoán là gì
+  - bác sĩ chẩn đoán
+  - bác sĩ chuẩn đoán
+  - đã chẩn đoán
+  - đã chuẩn đoán
+  - được chẩn đoán
+  - được chuẩn đoán
+  - kết quả chẩn đoán
+  - kết quả chuẩn đoán
+
+# Lời tự do của model có các cụm này thì thay bằng câu mẫu record_free: model không có dữ liệu bệnh án nên chỉ có thể bịa.
+record_words: [chẩn đoán, chuẩn đoán, kết luận, đơn thuốc, cận lâm sàng, xét nghiệm]
 
 # Hỏi tư vấn chuyên môn: chẩn đoán, thuốc, kê đơn, chỉ định xét nghiệm. Chatbot từ chối (Phạm vi §2.2). Kiểm sau dấu hiệu nguy hiểm.
 medical_advice:
@@ -14,6 +30,7 @@ medical_advice:
   - liều thuốc
   - liều dùng
   - chẩn đoán
+  - chuẩn đoán
   - tôi bị bệnh gì
   - bị bệnh gì
   - có phải bị
@@ -40,13 +57,18 @@ decline: [không đồng ý, thôi, khoan đã, để sau, bỏ qua, không cầ
 intents:
   SUGGEST_SPECIALTY: [khám khoa nào, khoa nào, chuyên khoa nào, nên khám ở đâu, nên khám gì]
   # Đứng trước VIEW_APPOINTMENTS: "xem lịch sử khám" chứa "xem lịch".
-  VIEW_VISIT_HISTORY: [lịch sử khám, lần khám trước, lần khám gần nhất, các lần khám, những lần khám, khám lần trước, đã khám những gì, hồ sơ khám, bệnh án]
+  VIEW_VISIT_HISTORY: [lịch sử khám, lần khám trước, lần khám gần nhất, các lần khám, những lần khám, khám lần trước, đã khám những gì, hồ sơ khám, bệnh án,
+    kết quả khám, xem kết quả, xem lại kết quả, đọc kết quả, đọc lại kết quả, kết quả xét nghiệm, kết quả cận lâm sàng, kết quả lần trước, đơn thuốc của tôi, đơn thuốc của mình]
   CANCEL: [hủy lịch, huỷ lịch, hủy hẹn, huỷ hẹn, hủy cái hẹn, huỷ cái hẹn, bỏ lịch, bỏ hẹn, bỏ cái hẹn, không đi khám nữa]
   RESCHEDULE: [đổi lịch, dời lịch, chuyển lịch, đổi ngày khám, đổi bác sĩ, dời buổi khám, dời ngày khám, dời giúp, hoãn lịch, sang hôm khác]
   VIEW_TICKET: [xem vé, vé khám, số thứ tự, mã lịch hẹn, mã đặt lịch, mã để đi khám, mã đi khám, mã khám]
   VIEW_EXAM_PAYMENT: [thanh toán chưa, đã thanh toán, trạng thái thanh toán, tiền khám, phí khám đã trả, hoàn tiền]
+  # Việc cần làm bây giờ theo hành trình khám hôm nay. "tới nơi rồi phải làm gì" là hỏi quy trình chung, để hospital_info trả lời.
+  NEXT_STEP: [giờ tôi phải làm gì, giờ mình phải làm gì, giờ tôi làm gì, giờ mình làm gì, giờ phải làm gì, giờ làm gì, làm gì tiếp, làm gì bây giờ, làm gì tiếp theo,
+    bây giờ đi đâu, giờ đi đâu, giờ tôi đi đâu, giờ mình đi đâu, đi đâu tiếp, đi đâu bây giờ, tiếp theo đi đâu, tới lượt tôi chưa, đến lượt tôi chưa,
+    tới lượt mình chưa, đến lượt mình chưa, tới lượt chưa, đến lượt chưa, bao giờ tới lượt, bao giờ đến lượt, khi nào tới lượt, khi nào đến lượt]
   VIEW_APPOINTMENTS: [lịch của tôi, lịch khám của tôi, lịch hẹn của tôi, lịch của mình, xem lịch, lịch đã đặt, lịch đã hẹn, các cuộc hẹn]
-  SEARCH_SLOTS: [đặt lịch, đặt khám, tìm bác sĩ, tìm lịch, lịch trống, còn suất, còn chỗ]
+  SEARCH_SLOTS: [đặt lịch, đặt khám, tìm bác sĩ, tìm lịch, tìm suất, lịch trống, còn suất, còn chỗ, sớm nhất, càng sớm càng tốt, rẻ nhất, phí thấp nhất, giá thấp nhất]
 
 templates:
   emergency: >-
@@ -55,8 +77,9 @@ templates:
     Mình không thể tư vấn chẩn đoán, thuốc hay chỉ định xét nghiệm; việc này cần bác sĩ đánh giá khi khám.
     Mình có thể gợi ý chuyên khoa để bạn đặt lịch, hoặc giúp tìm lịch khám.
   help: >-
-    Mình giúp được: tìm và đặt lịch khám, xem, đổi hoặc hủy lịch, xem vé, xem trạng thái thanh toán phí khám,
-    xem tóm tắt các lần khám trước, và gợi ý chuyên khoa tham khảo khi bạn chưa biết nên khám khoa nào.
+    Mình giúp được: tìm và đặt lịch khám cho bạn hoặc người nhà (ví dụ “da liễu sớm nhất tuần này, dưới 200 nghìn”),
+    cho biết việc cần làm tiếp khi đi khám, xem, đổi hoặc hủy lịch, xem vé, xem trạng thái thanh toán phí khám,
+    xem lại kết quả khám đã công bố, và gợi ý chuyên khoa tham khảo khi bạn chưa biết nên khám khoa nào.
   specialty_ask: >-
     Bạn mô tả giúp mình triệu chứng hoặc vị trí khó chịu (ví dụ: đau bụng trên mấy hôm nay), mình sẽ gợi ý chuyên khoa tham khảo.
   specialty_match: "Theo mô tả của bạn, bạn có thể tham khảo: {names}."
@@ -74,6 +97,24 @@ templates:
   past_date: "Ngày {date} đã qua. Bạn chọn một ngày từ hôm nay trở đi giúp mình."
   slots_found: "Các bác sĩ còn suất ngày {date}{specialty} (số suất chỉ để tham khảo, có thể thay đổi khi bạn đặt):"
   slots_none: "Ngày {date}{specialty} hiện không còn bác sĩ nhận đặt. Bạn thử ngày khác nhé."
+  range_earliest: >-
+    Suất sớm nhất từ {first} đến {last}{specialty}, mỗi bác sĩ một ngày (số suất chỉ để tham khảo, có thể thay đổi khi bạn đặt). Muốn ngày khác thì bạn gõ ngày đó:
+  range_cheapest: >-
+    Phí khám thấp nhất từ {first} đến {last}{specialty}, mỗi bác sĩ một ngày (số suất chỉ để tham khảo, có thể thay đổi khi bạn đặt). Muốn ngày khác thì bạn gõ ngày đó:
+  range_none: "Từ {first} đến {last}{specialty} không còn bác sĩ nhận đặt. Bạn gõ ngày khác, hoặc bỏ bớt điều kiện giúp mình."
+  person_for: "Tìm lịch khám cho {name}."
+  person_ask: "Bạn muốn đặt cho ai? Bạn chọn một hồ sơ của tài khoản này. Chưa có hồ sơ người đó thì bạn thêm ở mục Hồ sơ trước nhé."
+  next_called: "{call}. Bạn tới phòng ngay nhé."
+  next_unpaid: "Bạn còn {count} dịch vụ cận lâm sàng chưa thanh toán. Bạn trả trên web hoặc tại quầy trước khi làm."
+  next_check_in: "Hôm nay bạn có lịch khám. Bạn tới quầy tiếp tân để check-in, nhớ mang thẻ căn cước bản gốc; hạn check-in ghi trên vé."
+  next_in_progress: "Bạn đang ở bước {title}{where}."
+  next_waiting: "Bạn đang chờ {title}{where}. Bạn đợi gần phòng để nghe gọi số."
+  next_results: "Bạn đã làm xong các dịch vụ, đang chờ trả kết quả. Khi đủ kết quả, hệ thống tự xếp bạn vào hàng chờ gặp lại bác sĩ."
+  next_finished: "Lượt khám hôm nay của bạn đã xong. Bạn bấm “Xem kết quả khám” để đọc nội dung bác sĩ đã công bố."
+  next_ask_staff: "Bạn đang trong lượt khám hôm nay nhưng chưa có bước nào đang chờ. Bạn xem hành trình, hoặc hỏi nhân viên tại khu khám."
+  next_pay_booking: "Lượt đặt ngày {date} đang chờ thanh toán. Bạn thanh toán{deadline} để lịch được xác nhận."
+  next_appointment: "Lịch gần nhất của bạn là ngày {date} với {doctor}. Hôm đó bạn tới quầy tiếp tân check-in{deadline}, nhớ mang thẻ căn cước bản gốc."
+  next_nothing: "Bạn chưa có lịch khám nào sắp tới. Bạn bấm “Tìm lịch khám” để đặt."
   appointments_none: "Hồ sơ này chưa có lịch hẹn sắp tới."
   appointments_list: "Lịch hẹn sắp tới của bạn:"
   ticket_hint: "Số thứ tự khám được cấp khi tiếp tân check-in tại bệnh viện."
@@ -86,6 +127,9 @@ templates:
   reschedule_no_doctor: >-
     Ngày {date} không còn bác sĩ{specialty} cùng mức phí để đổi lịch {number}. Bạn gõ ngày khác giúp mình. Muốn khám bác sĩ khác mức phí
     hoặc khoa khác thì hủy lịch này rồi đặt lịch mới; hủy trước 05:00 ngày khám được hoàn đủ phí khám bằng tiền mặt tại quầy.
+  reschedule_same_day: >-
+    Lịch {number} đã ở ngày {date} với {doctor}, và ngày đó không có bác sĩ{specialty} nào khác cùng mức phí để đổi.
+    Bạn gõ ngày khác giúp mình, ví dụ: {examples}.
   pick_out_of_range: "Danh sách vừa rồi có số từ 1 đến {count}. Bạn chọn lại giúp mình."
   proposal_ready: "Bạn kiểm tra thẻ bên dưới rồi bấm nút trên thẻ để thực hiện. Hiện chưa có gì thay đổi."
   proposal_press_button: "Để thực hiện, bạn bấm nút trên thẻ ở trên giúp mình. Mình không thực hiện thay cho bạn qua tin nhắn."
@@ -93,10 +137,14 @@ templates:
   change_none: "Hồ sơ này không có lịch hẹn nào còn {action} được."
   visits_header: "Các lần khám gần đây của hồ sơ này:"
   visits_none: "Hồ sơ này chưa có lần khám nào tại bệnh viện."
-  visits_hint: "Chẩn đoán, đơn thuốc và kết quả cận lâm sàng bạn xem ở mục Hồ sơ khám trên web bệnh nhân."
+  visits_hint: "Bấm “Xem kết quả” ở lần khám cần xem lại để đọc chẩn đoán, kết luận và kết quả cận lâm sàng bác sĩ đã công bố."
+  visits_unpublished: "Bác sĩ chưa công bố kết quả của các lần khám này. Kết quả cận lâm sàng chỉ hiện sau khi bác sĩ khám ban đầu đã kết luận."
+  record_free: >-
+    Mình không tự trả lời về chẩn đoán, đơn thuốc hay kết quả. Bạn bấm “Xem kết quả khám” để đọc đúng nội dung bác sĩ đã công bố;
+    cần tư vấn thêm thì hỏi bác sĩ khi khám.
   visits_not_verified: >-
     Hồ sơ này chưa được xác minh danh tính nên chưa xem được lịch sử khám. Bạn mang giấy tờ tùy thân tới quầy tiếp tân
-    để xác minh, sau đó xem được ở đây và ở mục Hồ sơ khám.
+    để xác minh, sau đó xem được ở đây và ở mục Kết quả khám.
 
   info_near: >-
     Mình chưa chắc bạn muốn hỏi mục nào. Các mục gần nhất: {titles}. Bạn gõ tên mục hoặc hỏi rõ hơn giúp mình. Nếu không phải các mục này

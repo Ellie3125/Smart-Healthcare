@@ -20,6 +20,7 @@ ToolIntent = Literal[
     "VIEW_TICKET",
     "VIEW_EXAM_PAYMENT",
     "VIEW_VISIT_HISTORY",
+    "NEXT_STEP",
 ]
 
 # Intent của GP §11.3.2, thêm EMERGENCY (dấu hiệu nguy hiểm, §11.3.4 bước 2) và HELP (chào hỏi, hỏi chatbot làm được gì).
@@ -32,6 +33,7 @@ Intent = Literal[
     "VIEW_TICKET",
     "VIEW_EXAM_PAYMENT",
     "VIEW_VISIT_HISTORY",
+    "NEXT_STEP",
     "HOSPITAL_INFO",
     "SUGGEST_SPECIALTY",
     "OUT_OF_SCOPE",
@@ -49,6 +51,8 @@ Suggestion = Literal[
     "CANCEL",
     "VIEW_TICKET",
     "VIEW_EXAM_PAYMENT",
+    "VIEW_VISIT_HISTORY",
+    "NEXT_STEP",
     "SUGGEST_SPECIALTY",
 ]
 
@@ -143,17 +147,22 @@ class Proposal(_Camel):
     currency: str
     appointment_id: UUID | None = None
     appointment_number: str | None = None
+    # Chỉ khi đặt cho hồ sơ khác hồ sơ của cuộc trò chuyện (người nhà): Id lấy từ danh sách hồ sơ .NET trả, không do model điền.
+    patient_id: UUID | None = None
 
 
 class TurnOption(_Camel):
-    """Lựa chọn bấm được trên khung chat (bác sĩ, lịch hẹn, chuyên khoa). Số suất chỉ để tham khảo."""
+    """Lựa chọn bấm được trên khung chat (bác sĩ, lịch hẹn, chuyên khoa, lần khám). Số suất chỉ để tham khảo.
+    Lần khám chỉ có Id: web đọc nội dung kết quả thẳng từ .NET, không qua chatbot."""
 
-    kind: Literal["Doctor", "Appointment", "Specialty"]
+    kind: Literal["Doctor", "Appointment", "Specialty", "Encounter", "Profile", "Page"]
     label: str
     specialty_code: str | None = None
     doctor_id: UUID | None = None
     service_date: date | None = None
     appointment_id: UUID | None = None
+    encounter_id: UUID | None = None
+    page: Literal["TODAY_JOURNEY", "CLS_PAYMENTS"] | None = None  # kind=Page: trang có sẵn của web, web giữ đường dẫn
     proposal: Proposal | None = None
 
 
@@ -167,6 +176,8 @@ class TurnResponse(_Camel):
     emergency: bool = False
     # Dữ kiện có nhãn trường cho model (agent) đọc khi công cụ trả về; không có Id, không gửi ra API.
     facts: list[str] = Field(default_factory=list, exclude=True)
+    # Câu trả lời bản cho model, khi reply có tên người nhà (contract §7); không gửi ra API.
+    model_reply: str | None = Field(default=None, exclude=True)
 
 
 class DeleteConversationRequest(_Camel):
