@@ -108,7 +108,7 @@ export const EncounterDetailPage: React.FC = () => {
       <Card
         title={`Hồ sơ khám ${d.encounterCode}`}
         subtitle={`${d.doctorName} • ${d.specialtyName} • Ngày ${new Date(d.serviceDate).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}`}
-        actions={<StatusPill status={d.status} />}
+        actions={<StatusPill status={d.status ?? 'Published'} />}
       >
         {!d.isPublished ? (
           d.status === 'Abandoned' ? (

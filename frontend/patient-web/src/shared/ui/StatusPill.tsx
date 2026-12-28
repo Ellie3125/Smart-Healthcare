@@ -25,8 +25,8 @@ const STATUS_MAP: Record<string, { label: string; tone: StatusTone; icon?: strin
 
   Draft: { label: 'Nháp', tone: 'neutral', icon: 'edit' },
   InProgress: { label: 'Đang thực hiện', tone: 'info', icon: 'clinic' },
-  AwaitingCls: { label: 'Chờ xét nghiệm / CĐHA', tone: 'warning', icon: 'cls' },
-  ClsCompleted: { label: 'Đã có kết quả CLS', tone: 'info', icon: 'cls' },
+  WaitingCLS: { label: 'Chờ kết quả xét nghiệm / CĐHA', tone: 'warning', icon: 'cls' },
+  ReturningDoctor: { label: 'Đang quay lại gặp bác sĩ', tone: 'info', icon: 'clinic' },
   Published: { label: 'Đã phát hành', tone: 'success', icon: 'check' },
   Amended: { label: 'Đã bổ sung', tone: 'info', icon: 'edit' },
   Abandoned: { label: 'Lượt khám đã kết thúc do bỏ dở', tone: 'neutral', icon: 'ban' },
