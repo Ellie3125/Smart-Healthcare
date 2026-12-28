@@ -291,4 +291,31 @@ describe('Thẻ xác nhận của chatbot', () => {
     await waitFor(() => expect(sessionStorage.getItem('patient_chat')).toContain('conv-2'));
     expect(screen.getByText(/Bạn có 1 lịch hẹn sắp tới/i)).toBeInTheDocument();
   });
+
+  it('Khung chat: Enter gửi, Shift+Enter và Enter khi bộ gõ đang ghép chữ thì chưa gửi', async () => {
+    const turns = record('POST', `${CONVERSATIONS}/:id/messages`, () => ({ data: { reply: 'Đã nhận', suggestions: [], options: [] } }));
+    renderApp(<ChatbotPage />);
+    const input = screen.queryByRole('textbox') ?? (await screen.findByRole('textbox'));
+    await waitFor(() => expect(input).toBeEnabled());
+    fireEvent.change(input, { target: { value: 'ngày mai' } });
+    fireEvent.keyDown(input, { key: 'Enter', shiftKey: true });
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    expect(input).toHaveValue('ngày mai');
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await screen.findByText('Đã nhận');
+    expect(turns).toHaveLength(1);
+    expect(input).toHaveValue('');
+  });
+
+  it('Khung chat: sau cảnh báo cấp cứu không có nút tìm lịch khám', async () => {
+    record('POST', `${CONVERSATIONS}/:id/messages`, () => ({
+      data: { reply: 'Hãy gọi 115 ngay.', emergency: true, suggestions: [], options: [] },
+    }));
+    renderApp(<ChatbotPage />);
+    const suggestion = await screen.findByRole('button', { name: 'Tìm lịch khám' });
+    await waitFor(() => expect(suggestion).toBeEnabled());
+    fireEvent.click(suggestion);
+    await screen.findByRole('link', { name: /Gọi cấp cứu 115/i });
+    expect(screen.queryByRole('button', { name: 'Tìm lịch khám' })).not.toBeInTheDocument();
+  });
 });
