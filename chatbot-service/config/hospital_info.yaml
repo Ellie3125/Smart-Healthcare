@@ -1,13 +1,13 @@
 # Quy định và hướng dẫn chung để chatbot trả lời (công cụ get_hospital_info). Chatbot tìm mục khớp nhất rồi trả NGUYÊN VĂN `answer`,
 # model không viết lại. Chỉ ghi điều đã có trong Phạm vi nghiệp vụ (cột source); không ghi tư vấn bệnh, thuốc, xét nghiệm.
 #
-# TRẠNG THÁI: NHÁP. Trưởng nhóm duyệt nội dung thì điền reviewed_by và đổi status: approved.
+# Đã duyệt 28/12/2026. Sửa hay thêm nội dung thì đổi version và xin duyệt lại; chưa duyệt để status: draft.
 #
 # questions: các cách hỏi, dùng để tìm; thêm cách hỏi mới khi chatbot tìm nhầm. Không chép câu của bệnh nhân thật.
 # shortcuts: cụm từ trả lời ngay, không qua model. Chỉ cần cho câu có chữ trùng lệnh khác ("hủy lịch có được hoàn tiền không").
-version: "2026-12-27"
-status: draft
-reviewed_by: null
+version: "2026-12-28"
+status: approved
+reviewed_by: "Trưởng nhóm, 28/12/2026"
 
 # Từ không giúp phân biệt câu hỏi, bỏ qua khi tìm.
 fillers: [ạ, à, ơi, ời, dạ, vậy, nhé, nhỉ, với, ừ, thì, là, mà, mình, tôi, em, cho, hỏi, bạn, bot, giúp, xin, cảm, ơn, được, không, ko, có, cần, phải,
