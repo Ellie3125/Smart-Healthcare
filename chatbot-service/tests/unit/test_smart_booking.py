@@ -216,3 +216,23 @@ def test_no_visit_today_points_to_payment_then_appointment_then_booking(chat):
 def test_backend_down_does_not_guess(chat):
     body = chat(ASK, fake=FakeDotnet(fail={"/api/clinical/patient/today-journey": 503}))
     assert "chưa lấy được dữ liệu" in body["reply"]
+
+
+# ---------- Câu tự do: model chỉ chọn công cụ, phần còn lại do code (CB-022) ----------
+def test_model_asking_the_date_keeps_the_relative_and_the_price(tmp_path):
+    model = ScriptedModel(script=[AIMessage(content="Bạn muốn khám ngày nào?")], seen=[])
+    conversation = str(uuid.uuid4())
+    with app_with(tmp_path, model, ModelUp()) as c:
+        asked = say_model(c, conversation, "đăng ký giúp cho bé Khang, phí dưới 200 nghìn thôi").json()
+        body = say_model(c, conversation, "ngày mai").json()
+    assert "ngày nào" in asked["reply"] and len(model.seen) == 1
+    assert [(o["proposal"]["patientId"], o["proposal"]["fee"]) for o in body["options"]] == [(OTHER_PATIENT, 150000)]
+
+
+def test_model_can_ask_for_the_next_step(tmp_path):
+    fake = ModelUp()
+    fake.journey |= {"encounterStatus": "WaitingCLS", "steps": [step("Siêu âm bụng", "Waiting")]}
+    model = ScriptedModel(script=[call("get_next_step")], seen=[])
+    with app_with(tmp_path, model, fake) as c:
+        body = say_model(c, str(uuid.uuid4()), "lấy máu xong rồi, mình qua phòng nào nữa").json()
+    assert body["intent"] == "NEXT_STEP" and "Phòng Siêu âm 1" in body["reply"]

@@ -56,6 +56,18 @@ scenarios:
     turns:
       - say: giờ tôi phải làm gì
         expect: {route: SHORTCUT, intent: NEXT_STEP, reply_contains: [18/11/2026]}
+  - id: next-step-free-text
+    turns:
+      - say: lấy máu xong rồi, mình qua phòng nào nữa
+        expect: {route: MODEL, intent: NEXT_STEP, reply_contains: [18/11/2026]}
+  - id: search-weekend-free-text
+    turns:
+      - say: cuối tuần này có ai rảnh không nhỉ
+        expect: {route: MODEL, intent: SEARCH_SLOTS, options_kind: Doctor, first_option_date: "2026-11-21"}
+  - id: results-free-text
+    turns:
+      - say: hôm trước bác sĩ ghi gì trong phiếu của mình ấy nhỉ
+        expect: {route: MODEL, intent: VIEW_VISIT_HISTORY, options_kind: Encounter, reply_not_contains: [Viêm họng]}
   - id: suggest-then-search-carries-specialty
     turns:
       - suggestion: SUGGEST_SPECIALTY

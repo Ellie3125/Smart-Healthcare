@@ -51,10 +51,10 @@ def build_tools(tables: Tables, handler: ToolIntentHandler) -> list:
 
     @tool(return_direct=True)
     async def search_doctors(date_text: str, runtime: ToolRuntime[ChatContext], specialty: str | None = None) -> str:
-        """Tìm bác sĩ còn suất khám trong một ngày, kèm cấp bậc, chuyên khoa và phí khám.
+        """Tìm bác sĩ còn suất khám trong một ngày hoặc một khoảng ngày, kèm cấp bậc, chuyên khoa và phí khám.
 
         Args:
-            date_text: ngày khám đúng như bệnh nhân nói, ví dụ "ngày mai", "thứ sáu", "20/11".
+            date_text: ngày hoặc khoảng ngày đúng như bệnh nhân nói, ví dụ "ngày mai", "20/11", "tuần này", "sớm nhất", "rẻ nhất".
             specialty: tên chuyên khoa nếu bệnh nhân nói rõ, ví dụ "da liễu"; bỏ trống nếu bệnh nhân không nói.
         """
         ctx = runtime.context
@@ -89,8 +89,13 @@ def build_tools(tables: Tables, handler: ToolIntentHandler) -> list:
 
     @tool(return_direct=True)
     async def get_visit_history(runtime: ToolRuntime[ChatContext]) -> str:
-        """Xem tóm tắt các lần khám trước của hồ sơ đang chat (ngày, bác sĩ, khoa, trạng thái). Không có chẩn đoán hay thuốc."""
+        """Liệt kê các lần khám trước của hồ sơ đang chat, kèm nút để bệnh nhân tự mở đọc kết quả, kết luận, đơn thuốc đã công bố."""
         return await run(runtime.context, "VIEW_VISIT_HISTORY")
+
+    @tool(return_direct=True)
+    async def get_next_step(runtime: ToolRuntime[ChatContext]) -> str:
+        """Xem việc bệnh nhân cần làm ngay bây giờ trong buổi khám hôm nay: đi phòng nào, đang chờ gì, tới lượt chưa."""
+        return await run(runtime.context, "NEXT_STEP")
 
     @tool(return_direct=True)
     async def get_hospital_info(runtime: ToolRuntime[ChatContext]) -> str:
@@ -130,4 +135,5 @@ def build_tools(tables: Tables, handler: ToolIntentHandler) -> list:
             return await run(ctx, "SEARCH_SLOTS", note="Mình chưa có danh sách nào để chọn.")
         return await run(ctx, ACTION_INTENT[choices[0]["action"]], {"pick": number})
 
-    return [search_doctors, list_my_appointments, get_tickets, get_exam_payments, get_visit_history, get_hospital_info, change_appointment, choose_option]
+    return [search_doctors, list_my_appointments, get_tickets, get_exam_payments, get_visit_history, get_next_step, get_hospital_info,
+            change_appointment, choose_option]
