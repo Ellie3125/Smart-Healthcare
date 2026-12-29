@@ -80,7 +80,7 @@ export const StyleguidePage: React.FC = () => {
       ) : (
         <Card title="StatusPill">
           <div className="flex flex-wrap gap-2">
-            {['Hold', 'Confirmed', 'CheckedIn', 'AwaitingCls', 'Published', 'Pending', 'Verified', 'Refunded'].map(
+            {['Hold', 'Confirmed', 'CheckedIn', 'WaitingCLS', 'Published', 'Pending', 'Verified', 'Refunded'].map(
               (s) => (
                 <StatusPill key={s} status={s} />
               ),

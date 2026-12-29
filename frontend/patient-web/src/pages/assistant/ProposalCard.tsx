@@ -33,7 +33,7 @@ const errorMessage = (err: unknown) => {
 /**
  * Thẻ xác nhận của chatbot (contract docs/api/chatbot.md §4). Chatbot chỉ dựng thẻ; lệnh chỉ chạy khi người dùng bấm nút,
  * gọi API có sẵn bằng phiên của họ và chỉ báo xong theo phản hồi API (BOT-05).
- * `patientId` là hồ sơ của lúc gửi tin nhắn, không phải hồ sơ đang chọn.
+ * `patientId` là người nhà ghi trên thẻ, hoặc hồ sơ của lúc gửi tin nhắn; không phải hồ sơ đang chọn.
  */
 export const ProposalCard: React.FC<{
   proposal: ChatProposal;

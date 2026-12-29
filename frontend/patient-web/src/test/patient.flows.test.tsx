@@ -760,6 +760,28 @@ describe('Patient Web', () => {
     expect(screen.queryByText(/Hồ sơ đang trong quá trình khám và hoàn thiện/i)).not.toBeInTheDocument();
   });
 
+  it('UI-015: trạng thái lượt khám đúng tên .NET trả về; trang chi tiết có nhãn dù API không trả status', async () => {
+    const row = { serviceDate: '2026-12-29T02:00:00Z', doctorName: 'BS A', specialtyName: 'Da liễu', isPublished: false, hasPrescription: false };
+    patientApiMock.override('GET', '/api/documents/patient/encounters', () => ({
+      data: {
+        items: [
+          { ...row, id: 'e1', encounterCode: 'PK-1', status: 'WaitingCLS' },
+          { ...row, id: 'e2', encounterCode: 'PK-2', status: 'ReturningDoctor' },
+        ],
+        hasMore: false,
+      },
+    }));
+    renderWithProviders(<EncounterHistoryPage />, ['/records'], '/records');
+    expect(await screen.findByText('Chờ kết quả xét nghiệm / CĐHA')).toBeInTheDocument();
+    expect(screen.getByText('Đang quay lại gặp bác sĩ')).toBeInTheDocument();
+
+    patientApiMock.override('GET', '/api/documents/patient/encounters/:id', () => ({
+      data: { ...row, id: 'e3', encounterCode: 'PK-3', isPublished: true, version: 1, diagnoses: [], clsResults: [] },
+    }));
+    renderWithProviders(<EncounterDetailPage />, ['/records/e3'], '/records/:encounterId');
+    expect(await screen.findByText('Đã phát hành')).toBeInTheDocument();
+  });
+
   it('UI-007: MyAppointmentsPage and AppointmentTicketPage keep general Cancelled wording for past dates and explain past CheckedIn', async () => {
     patientApiMock.override('GET', '/api/scheduling/patient/appointments', () => ({
       data: {

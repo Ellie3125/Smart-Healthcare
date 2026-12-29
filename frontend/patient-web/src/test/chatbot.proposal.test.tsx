@@ -307,6 +307,74 @@ describe('Thẻ xác nhận của chatbot', () => {
     expect(input).toHaveValue('');
   });
 
+  const openResult = async () => {
+    const turns = record('POST', `${CONVERSATIONS}/:id/messages`, () => ({
+      data: { reply: 'Các lần khám gần đây', suggestions: [], options: [{ kind: 'Encounter', label: '15/10/2026 – BS Hà', encounterId: 'enc-hist-1' }] },
+    }));
+    renderApp(<ChatbotPage />);
+    const suggestion = await screen.findByRole('button', { name: 'Xem kết quả khám' });
+    await waitFor(() => expect(suggestion).toBeEnabled());
+    fireEvent.click(suggestion);
+    fireEvent.click(await screen.findByRole('button', { name: 'Xem kết quả' }));
+    return turns;
+  };
+
+  it('Khung chat: xem lại kết quả đọc thẳng từ .NET, nội dung bệnh án không lưu cùng đoạn chat', async () => {
+    const turns = await openResult();
+    const region = await screen.findByRole('region', { name: 'Kết quả khám' });
+    expect(region).toHaveTextContent('Tăng huyết áp vô căn (nguyên phát) (I10), chẩn đoán chính');
+    expect(region).toHaveTextContent('Glucose máu lúc đói 5.4 mmol/L');
+    expect(within(region).getByRole('link', { name: /Xem đầy đủ/ })).toHaveAttribute('href', '/records/enc-hist-1');
+    expect(within(region).getByRole('link', { name: 'Xem đơn thuốc' })).toHaveAttribute('href', '/records/enc-hist-1/prescription');
+    expect(turns.map((t) => t.body.suggestion)).toEqual(['VIEW_VISIT_HISTORY']);
+    expect(sessionStorage.getItem('patient_chat')).toContain('Các lần khám gần đây');
+    expect(sessionStorage.getItem('patient_chat')).not.toContain('huyết áp');
+  });
+
+  it('Khung chat: không mở được kết quả thì báo lỗi, không hiện nội dung', async () => {
+    record('GET', '/api/documents/patient/encounters/:id', () => ({ status: 403, data: { title: 'AccessDenied' } }));
+    await openResult();
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Kết quả khám' })).not.toBeInTheDocument();
+  });
+
+  it('Khung chat: thẻ đặt cho người nhà ghi đúng tên và giữ chỗ cho hồ sơ đó', async () => {
+    const attempts = record('POST', ATTEMPTS, () => ({ status: 201, data: { bookingAttemptId: 'att-1' } }));
+    record('POST', HOLD, () => ({ data: { operationId: 'op-1' } }));
+    record('POST', `${CONVERSATIONS}/:id/messages`, () => ({
+      data: { reply: 'Tìm lịch khám cho người nhà', suggestions: [], options: [], proposal: { ...BOOK, patientId: 'prof-pending' } },
+    }));
+    renderApp(<ChatbotPage />);
+    const suggestion = await screen.findByRole('button', { name: 'Tìm lịch khám' });
+    await waitFor(() => expect(suggestion).toBeEnabled());
+    fireEvent.click(suggestion);
+    const region = await screen.findByRole('region', { name: 'Xác nhận đặt lịch' });
+    expect(region).toHaveTextContent('Người khám: Nguyễn Bảo Khang');
+    fireEvent.click(within(region).getByRole('button', { name: 'Giữ chỗ và thanh toán' }));
+    await waitFor(() => expect(attempts.map((c) => c.body.patientId)).toEqual(['prof-pending']));
+  });
+
+  it('Khung chat: chọn hồ sơ gửi câu tiếp, việc cần làm mở đúng trang', async () => {
+    const turns = record('POST', `${CONVERSATIONS}/:id/messages`, () => ({
+      data: {
+        reply: 'Lựa chọn', suggestions: [], proposal: null,
+        options: [
+          { kind: 'Profile', label: 'Nguyễn Bảo Khang' },
+          { kind: 'Page', label: 'Thanh toán cận lâm sàng', page: 'CLS_PAYMENTS' },
+          { kind: 'Page', label: 'Xem hành trình hôm nay', page: 'TODAY_JOURNEY' },
+        ],
+      },
+    }));
+    renderApp(<ChatbotPage />);
+    const suggestion = await screen.findByRole('button', { name: 'Giờ tôi phải làm gì' });
+    await waitFor(() => expect(suggestion).toBeEnabled());
+    fireEvent.click(suggestion);
+    expect(await screen.findByRole('link', { name: 'Thanh toán cận lâm sàng' })).toHaveAttribute('href', '/cls-payments');
+    expect(screen.getByRole('link', { name: 'Xem hành trình hôm nay' })).toHaveAttribute('href', '/today-journey');
+    fireEvent.click(screen.getByRole('button', { name: 'Nguyễn Bảo Khang' }));
+    await waitFor(() => expect(turns.map((t) => t.body.suggestion ?? t.body.text)).toEqual(['NEXT_STEP', 'đặt lịch cho Nguyễn Bảo Khang']));
+  });
+
   it('Khung chat: sau cảnh báo cấp cứu không có nút tìm lịch khám', async () => {
     record('POST', `${CONVERSATIONS}/:id/messages`, () => ({
       data: { reply: 'Hãy gọi 115 ngay.', emergency: true, suggestions: [], options: [] },

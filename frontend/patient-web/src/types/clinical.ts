@@ -81,7 +81,7 @@ export interface PatientEncounterSummary {
   serviceDate: string;
   doctorName: string;
   specialtyName: string;
-  status: 'InProgress' | 'AwaitingCls' | 'ClsCompleted' | 'Published' | 'Amended' | 'Abandoned';
+  status: 'InProgress' | 'WaitingCLS' | 'ReturningDoctor' | 'Completed' | 'Published' | 'Amended' | 'Abandoned';
   isPublished: boolean;
   primaryDiagnosis?: string;
   hasClsResults: boolean;
@@ -95,7 +95,8 @@ export interface PatientEncounterDetail {
   patientName: string;
   doctorName: string;
   specialtyName: string;
-  status: 'InProgress' | 'AwaitingCls' | 'ClsCompleted' | 'Published' | 'Amended' | 'Abandoned';
+  /** API chi tiết không trả trạng thái: chỉ mở bệnh án đã phát hành, còn lại là 404. */
+  status?: 'InProgress' | 'WaitingCLS' | 'ReturningDoctor' | 'Completed' | 'Published' | 'Amended' | 'Abandoned';
   isPublished: boolean;
   version: number;
   publishedAt?: string;

@@ -2,7 +2,8 @@
 
 Thứ tự kiểm cố định:
   1. Dấu hiệu nguy hiểm — luôn trước tiên, kể cả khi câu cũng khớp chuyên khoa hay intent (§11.3.4 bước 2).
-  2. Hỏi tư vấn chuyên môn (chẩn đoán, thuốc, kê đơn, xét nghiệm) — từ chối (Phạm vi §2.2).
+  2. Hỏi bác sĩ đã chẩn đoán gì — mở các lần khám để xem kết quả đã công bố.
+     Hỏi tư vấn chuyên môn (chẩn đoán, thuốc, kê đơn, xét nghiệm) — từ chối (Phạm vi §2.2).
   3. Hỏi quy định bằng cụm từ đã khai ("hủy lịch có được hoàn tiền không") — trả lời ngay, trước khi hiểu nhầm thành lệnh hủy.
      Chào hỏi / hỏi chatbot làm được gì.
   4. Trả lời cho lượt trước: "chọn 2" với danh sách vừa hiện; "đồng ý"/"thôi" khi có thẻ chờ (không thực thi gì, BOT-05).
@@ -22,10 +23,13 @@ from typing import Literal
 
 from app.config_tables import Tables
 from app.schemas import ChatState, Intent, Suggestion
-from app.slots import match_specialty_name, parse_change, parse_date, parse_pick
+from app.slots import match_specialty_name, parse_change, parse_filters, parse_pick, parse_when
 from app.textnorm import Message, Phrase, plain
 
 Route = Literal["SHORTCUT", "MODEL"]
+# Slot tìm lịch: một ngày hoặc một khoảng ngày; tên khoa bệnh nhân nói hoặc các khoa bảng gợi ý; điều kiện phí; hồ sơ người nhà.
+DATE_KEYS = ("service_date", "date_from", "date_to")
+SEARCH_KEYS = (*DATE_KEYS, "specialty_code", "specialty_codes", "max_fee", "cheapest", "patient_id")
 ACTION_INTENT: dict[str, Intent] = {"Book": "BOOK", "Reschedule": "RESCHEDULE", "Cancel": "CANCEL"}
 
 
@@ -37,8 +41,7 @@ class Routed:
     specialty_codes: list[str] = field(default_factory=list)
     # SUGGEST_SPECIALTY: True khi có mô tả để tra bảng; False khi chỉ bấm nút/hỏi "khám khoa nào" mà chưa mô tả.
     has_symptoms: bool = False
-    # SEARCH_SLOTS: slot đã có sau lượt này (gộp với slot của lượt trước): service_date (ISO), specialty_code (bệnh nhân nói tên khoa)
-    # hoặc specialty_codes (khoa bảng gợi ý theo triệu chứng).
+    # SEARCH_SLOTS: slot đã có sau lượt này (gộp với slot của lượt trước), xem SEARCH_KEYS.
     # HOSPITAL_INFO: topic (mã mục trong hospital_info.yaml).
     # CANCEL, RESCHEDULE: xem parse_change. Mọi intent có thẻ: pick (số thứ tự vừa chọn) hoặc reply ("confirm" | "decline").
     slots: dict = field(default_factory=dict)
@@ -54,6 +57,8 @@ def route(tables: Tables, state: ChatState, text: str | None, suggestion: Sugges
 
     if message.any(tables.red_flags):
         return Routed("SHORTCUT", "EMERGENCY")
+    if message.any(tables.past_diagnosis):
+        return Routed("SHORTCUT", "VIEW_VISIT_HISTORY")
     if message.any(tables.medical_advice):
         return Routed("SHORTCUT", "OUT_OF_SCOPE")
     if topic := tables.info.shortcut(message):
@@ -76,7 +81,7 @@ def route(tables: Tables, state: ChatState, text: str | None, suggestion: Sugges
     # Đang hỏi dở để tìm lịch: giữ slot đã có (ví dụ đã có khoa, giờ bổ sung ngày).
     asked_date = collecting and state.get("intent") == "SEARCH_SLOTS"
     previous = (state.get("slots") or {}) if asked_date else _carried_specialty(state)
-    has_date = parse_date(text, today) is not None
+    has_date = bool(parse_when(text, today))
 
     codes = match_specialties(tables, message)
     for intent, phrases in tables.intents:
@@ -102,7 +107,7 @@ def route(tables: Tables, state: ChatState, text: str | None, suggestion: Sugges
         return Routed("SHORTCUT", "SUGGEST_SPECIALTY", codes, has_symptoms=True)
 
     just_suggested = state.get("intent") == "SUGGEST_SPECIALTY" and state.get("stage") == "DONE"
-    if (asked_date or just_suggested) and has_date:
+    if ((asked_date or just_suggested) and has_date) or (asked_date and parse_filters(text)):
         return Routed("SHORTCUT", "SEARCH_SLOTS", slots=_search_slots(tables, text, today, previous))
     if any(_hit(message, p, strict=True) for p in tables.symptom_words):  # triệu chứng ngoài bảng: hiện danh sách khoa
         return Routed("SHORTCUT", "SUGGEST_SPECIALTY", [], has_symptoms=True)
@@ -128,9 +133,10 @@ def match_specialties(tables: Tables, message: Message, strict: bool = False) ->
 
 
 def _search_slots(tables: Tables, text: str, today: date, previous: dict) -> dict:
-    slots = {k: v for k, v in previous.items() if k in ("service_date", "specialty_code", "specialty_codes")}
-    if (service_date := parse_date(text, today)) is not None:
-        slots["service_date"] = service_date.isoformat()
+    slots = {k: v for k, v in previous.items() if k in SEARCH_KEYS}
+    if when := parse_when(text, today):  # ngày mới thay ngày hoặc khoảng ngày cũ
+        slots = {k: v for k, v in slots.items() if k not in DATE_KEYS} | when
+    slots |= parse_filters(text)
     if (code := match_specialty_name(tables, text)) is not None:
         slots["specialty_code"] = code
         slots.pop("specialty_codes", None)  # tên khoa bệnh nhân nói thắng gợi ý theo triệu chứng

@@ -62,7 +62,7 @@ specialties:
   - code: NHI
     name: Khoa Nhi
     description: Khám bệnh cho trẻ em.
-    aliases: [khoa nhi, nhi khoa]
+    aliases: [khoa nhi, nhi khoa, khám nhi]
 
 # Từ khóa triệu chứng (2 điểm) và vị trí cơ thể (1 điểm) → chuyên khoa. Hiển thị tối đa max_suggestions khoa điểm cao nhất.
 specialty_hints:
