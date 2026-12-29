@@ -164,6 +164,7 @@ Công cụ gọi REST API công khai của .NET với header `Authorization` c�
 | VIEW_TICKET | `get_appointment(appointment_id)` | `GET /api/scheduling/patient/appointments/{appointmentId}`: mã lịch hẹn, số thứ tự sau check in | **Thiếu**: E2; số thứ tự phụ thuộc W3-02 và Q1 scheduling |
 | VIEW_EXAM_PAYMENT | `get_exam_payment(appointment_id \| booking_attempt_id)` | `GET /api/billing/patient/exam-payments?bookingAttemptId` | **Thiếu**: E3 (Billing, ngoài vùng) |
 | VIEW_VISIT_HISTORY | `get_visit_history()` (hồ sơ của cuộc trò chuyện) | `GET /api/documents/patient/encounters?patientProfileId&page=1&pageSize=5` | **Có** (dev). .NET kiểm `ClinicalRecords`: hồ sơ chưa xác minh hoặc không thuộc tài khoản → 403, chatbot trả câu "chưa được xác minh". Chỉ tóm tắt: ngày, bác sĩ, khoa, trạng thái, có đơn thuốc hay không; không đưa chẩn đoán (`primaryDiagnosis`), đơn thuốc, kết quả CLS vào câu trả lời hay model. Lần khám đã công bố (`isPublished`) trả thêm option `Encounter`; bệnh nhân bấm "Xem kết quả" thì **web** gọi `GET /api/documents/patient/encounters/{id}` bằng phiên của họ và hiện nguyên văn, .NET kiểm quyền; nội dung không qua dịch vụ chatbot, model hay bộ nhớ đoạn chat (chốt 29/12/2026). Lời tự do của model nhắc tới chẩn đoán, kết luận, đơn thuốc, xét nghiệm bị thay bằng câu mẫu. Xem hồ sơ khác của cùng tài khoản (ví dụ cha xem của con): chọn hồ sơ đó trên web, mở cuộc trò chuyện mới (Q-C2) |
+| NEXT_STEP | `get_next_step()` (hồ sơ của cuộc trò chuyện) | `GET /api/clinical/patient/today-journey?patientProfileId`; xem §5.3 | **Có** (dev) |
 | HOSPITAL_INFO | `get_hospital_info()` (tìm bằng câu gốc của bệnh nhân) | Không gọi API: tra `config/hospital_info.yaml`, trả nguyên văn mục khớp kèm tên mục; không chắc thì hỏi lại bằng tên mục; không có thì nói chưa có thông tin | **Có**, nội dung đã duyệt 28/12/2026 |
 | SUGGEST_SPECIALTY | không gọi API nghiệp vụ; tra bảng YAML (CB-06), rồi `list_specialties()` khi không khớp | `GET /api/patient/catalog/specialties` | **Thiếu**: E5 (Identity, ngoài vùng) |
 | OUT_OF_SCOPE | không có công cụ | — | — |
@@ -181,7 +182,7 @@ Công cụ không có: xác nhận thẻ, giữ chỗ trực tiếp, tạo thanh
 
 ### 5.3 Câu gộp nhiều việc (chốt 29/12/2026)
 
-Cả ba chạy bằng bộ định tuyến và câu mẫu, không cần model; tên, tham số và mô tả công cụ của model không đổi.
+Bộ định tuyến và câu mẫu làm cả ba. Câu tự do không khớp bảng thì model chỉ chọn công cụ (`get_next_step`, hoặc `search_doctors` với `date_text` là ngày hay khoảng ngày chép từ câu); mức phí và người nhà luôn do code đọc từ câu gốc, không phải tham số của model.
 
 | Việc | Cách làm |
 |---|---|
@@ -235,3 +236,4 @@ Access token, `userId`, `patientId`, `conversationId`, CCCD, số điện thoạ
 | v0.5 | 27/12/2026 | Thêm intent `HOSPITAL_INFO` và công cụ `get_hospital_info` tra quy định, hướng dẫn chung. Không đổi API .NET và web |
 | v0.6 | 29/12/2026 | Option `Encounter` và nút `VIEW_VISIT_HISTORY` để xem lại kết quả đã công bố; web đọc nội dung thẳng từ .NET. Không đổi API .NET |
 | v0.7 | 29/12/2026 | §5.3: suất sớm nhất và giới hạn phí, `NEXT_STEP`, đặt cho người nhà (`proposal.patientId`, option `Profile`, `Page`). Không đổi API .NET |
+| v0.8 | 29/12/2026 | Công cụ `get_next_step` cho câu tự do; `search_doctors` nhận khoảng ngày. Không đổi API .NET và web |

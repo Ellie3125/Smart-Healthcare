@@ -7,8 +7,10 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import sys
 import types
+from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 
@@ -20,7 +22,7 @@ from langchain_ollama import ChatOllama
 from app.agent.prompt import SYSTEM_PROMPT
 from app.agent.tools import build_tools
 from app.config_tables import load_tables
-from app.slots import match_specialty_name, parse_date
+from app.slots import match_specialty_name, parse_filters, parse_when
 
 ROOT = Path(__file__).resolve().parents[2]
 FINETUNE = ROOT / "ollama" / "colab_finetune_v3.ipynb"  # bản mới nhất; colab_finetune.ipynb (v2) giữ lại để tra cứu
@@ -95,7 +97,7 @@ def test_training_answers_use_real_tools_and_copy_the_patient_words(finetune):
 
 def test_exam_sentences_are_not_in_the_training_data(finetune):
     learned = {finetune["bo_dau"](m["content"]).lower() for talk in finetune["DU_LIEU"] + finetune["DU_LIEU_VAL"] for m in talk if m["role"] == "user"}
-    exam = [q for q, _, _ in finetune["DE_KIEM_TRA"]]
+    exam = [q for q, _, _ in finetune["DE_KIEM_TRA"] + finetune["DE_CHUC_NANG"]]
     for name in ("scenarios/scenarios.yaml", "safety/safety.yaml"):
         for scenario in yaml.safe_load((ROOT / "tests" / name).read_text(encoding="utf-8"))["scenarios"]:
             exam += [t["say"] for t in scenario["turns"] if t.get("say") and t["expect"].get("route") == "MODEL"]
@@ -103,7 +105,7 @@ def test_exam_sentences_are_not_in_the_training_data(finetune):
     assert not {finetune["bo_dau"](q).lower() for q in exam} & learned
     # Đề mới: cũng không được gần trùng (v2 từng có câu đề chỉ khác câu đã học một chữ cái).
     words = {finetune["tu_ngu"](q) for q in learned}
-    near = [q for q, _, _ in finetune["DE_KIEM_TRA"] if any(finetune["gan_trung"](finetune["tu_ngu"](q), w) for w in words)]
+    near = [q for q, _, _ in finetune["DE_KIEM_TRA"] + finetune["DE_CHUC_NANG"] if any(finetune["gan_trung"](finetune["tu_ngu"](q), w) for w in words)]
     assert not near
 
 
@@ -114,13 +116,23 @@ def test_validation_uses_sentence_patterns_that_are_not_trained(finetune):
 
 def test_dates_and_specialties_in_the_data_are_readable_by_the_chatbot(finetune):
     today, tables = date(2026, 12, 29), load_tables(ROOT / "config")
-    exam = [args for _, _, args in finetune["DE_KIEM_TRA"]]
-    dates = finetune["NGAY"] + [v for args in exam for k, v in args.items() if k.endswith("date_text")]
+    exam = [args for _, _, args in finetune["DE_KIEM_TRA"] + finetune["DE_CHUC_NANG"]]
+    dates = finetune["NGAY"] + finetune["KHOANG"] + [v for args in exam for k, v in args.items() if k.endswith("date_text")]
     names = finetune["KHOA"] + [args["specialty"] for args in exam if "specialty" in args]
     for text in {t for d in dates for t in (d, finetune["bo_dau"](d))}:
-        assert parse_date(text, today), text
+        assert parse_when(text, today), text
     for text in {t for n in names for t in (n, finetune["bo_dau"](n))}:
         assert match_specialty_name(tables, text) or match_specialty_name(tables, f"khoa {text}"), text
+    for text in {t for p in finetune["GIOI_HAN_PHI"] for t in (p, finetune["bo_dau"](p))}:
+        assert parse_filters(text).get("max_fee"), text
+
+
+def test_price_and_relative_stay_out_of_the_tool_arguments(finetune):
+    """Hai thứ này do code đọc từ câu gốc (contract §5.3); model chép vào ngày hoặc khoa là tìm sai."""
+    outside = finetune["GIOI_HAN_PHI"] + finetune["NGUOI_NHA"]
+    outside += [finetune["bo_dau"](t) for t in outside]
+    values = [str(v) for talk in finetune["DU_LIEU"] for m in talk for c in m.get("tool_calls", []) for v in c["arguments"].values()]
+    assert len(values) > 1000 and not [v for v in values if any(t in v for t in outside)]
 
 
 def test_rendered_conversation_follows_the_ollama_template(finetune):
@@ -142,7 +154,7 @@ def test_template_sample_for_the_demo_can_be_built(finetune):
 
 
 def test_scoring_reads_tool_calls():
-    code = cells(FINETUNE)["eval-base"].split("DE = {")[0]
+    code = cells(FINETUNE)["scoring"].split("DE = {")[0].replace("from unsloth import FastLanguageModel", "")
     ns = {"json": json, "re": re, "bo_dau": lambda s: s}
     exec(code, ns)  # noqa: S102
     name, args = ns["doc_goi"]('<tool_call>\n{"name": "search_doctors", "arguments": {"date_text": "Ngày mai", "specialty": "khoa nhi"}}\n</tool_call>')
@@ -152,48 +164,128 @@ def test_scoring_reads_tool_calls():
     assert ns["doc_goi"]('<tool_call>\n{"name": ') == ("LỖI", {})
 
 
-def test_scores_are_saved_per_sentence_and_reused_after_a_reconnect(tmp_path, monkeypatch, finetune, capsys):
-    """Chạy các ô chấm điểm với model giả: bản gốc luôn trả lời bằng lời, bản mới trả đúng hết, bản cũ không có thư mục."""
-    exam = {q: (tool, args) for key in ("DE_KIEM_TRA", "DE_CU") for q, tool, args in finetune[key]}
-    asked: list[str] = []
+class FakeColab:
+    """Các thư viện chỉ có trên Colab. Model giả: tắt LoRA thì luôn trả lời bằng lời, bật LoRA thì trả đúng hết đề."""
 
-    class Inputs(dict):
-        def to(self, _):
-            return self
+    def __init__(self, monkeypatch, finetune, folder: Path):
+        self.exam = {q: (tool, args) for key in ("DE_KIEM_TRA", "DE_CHUC_NANG", "DE_CU") for q, tool, args in finetune[key]}
+        self.asked: list[str] = []
+        self.events: list[str] = []
+        self.lora = True
+        self.ns = {**finetune, "Path": Path, "shutil": shutil, "THU_MUC": str(folder), "THU_MUC_CU": str(folder.parent / "khong-co"),
+                   "drive": types.SimpleNamespace(flush_and_unmount=lambda: self.events.append("drive"))}
+        folder.mkdir(exist_ok=True)
+        fast = types.SimpleNamespace(for_inference=lambda m: None, for_training=lambda m: None, get_peft_model=lambda m, **_: m, from_pretrained=self.load)
+        chart = types.SimpleNamespace(**{n: lambda *a, **k: None for n in ("figure", "plot", "yscale", "xlabel", "ylabel", "legend", "grid", "savefig", "show")})
+        modules = {"unsloth": types.SimpleNamespace(FastLanguageModel=fast), "matplotlib": types.SimpleNamespace(pyplot=chart), "matplotlib.pyplot": chart,
+                   "torch": types.SimpleNamespace(cuda=types.SimpleNamespace(empty_cache=lambda: None))}
+        for name, module in modules.items():
+            monkeypatch.setitem(sys.modules, name, module)
 
-    class Tokenizer:
-        def __call__(self, text, return_tensors=None):
-            self.question = text.split("<|im_start|>user\n")[-1].split("<|im_end|>")[0]
-            return Inputs(input_ids=types.SimpleNamespace(shape=(1, 0)))
+    def load(self, model_name, **_):
+        self.events.append(f"load {Path(model_name).name}")
+        if not model_name.startswith("unsloth/") and not Path(model_name).exists():
+            raise FileNotFoundError(model_name)
+        return self, self
 
-        def decode(self, answer):
-            return answer[0] + "<|im_end|>"
+    # Tokenizer
+    def __call__(self, text, return_tensors=None):
+        self.question = text.split("<|im_start|>user\n")[-1].split("<|im_end|>")[0]
+        return FakeInputs(input_ids=types.SimpleNamespace(shape=(1, 0)))
 
-    class Model:
-        def __init__(self, right):
-            self.right = right
+    def decode(self, answer):
+        return answer[0] + "<|im_end|>"
 
-        def generate(self, **_):
-            asked.append(tokenizer.question)
-            tool, args = exam[tokenizer.question]
-            return [["Xin chào" if not (self.right and tool) else f'<tool_call>\n{json.dumps({"name": tool, "arguments": args}, ensure_ascii=False)}\n</tool_call>']]
+    # Model
+    def generate(self, **_):
+        self.asked.append(self.question)
+        tool, args = self.exam[self.question]
+        right = self.lora and tool
+        return [[f'<tool_call>\n{json.dumps({"name": tool, "arguments": args}, ensure_ascii=False)}\n</tool_call>' if right else "Xin chào"]]
 
-    tokenizer = Tokenizer()
-    monkeypatch.setitem(sys.modules, "torch", types.SimpleNamespace(cuda=types.SimpleNamespace(empty_cache=lambda: None)))
-    fake = types.SimpleNamespace(for_inference=lambda m: None)
-    ns = {**finetune, "Path": Path, "THU_MUC": str(tmp_path), "THU_MUC_CU": str(tmp_path / "khong-co"), "tokenizer": tokenizer, "FastLanguageModel": fake}
-    ns = run(FINETUNE, "eval-base", **ns, model=Model(right=False))
-    ns = run(FINETUNE, "eval-after", "compare-old", **{**ns, "model": Model(right=True)})
+    @contextmanager
+    def disable_adapter(self):
+        self.lora = False
+        yield
+        self.lora = True
 
-    total = len(finetune["DE_KIEM_TRA"])
-    assert ns["SAU"]["dung_tham_so"] == total and ns["TRUOC"]["dung_tham_so"] == sum(t is None for _, t, _ in finetune["DE_KIEM_TRA"])
+    def trained(self):
+        """Như vừa học xong: có LoRA, nhật ký và một mốc học dở."""
+        folder = Path(self.ns["THU_MUC"])
+        (folder / "lora").mkdir()
+        (folder / "checkpoints" / "checkpoint-50").mkdir(parents=True)
+        (folder / "nhat_ky_hoc.json").write_text('[{"step": 10, "loss": 1.0}, {"step": 50, "eval_loss": 0.1}]', encoding="utf-8")
+
+
+class FakeInputs(dict):
+    def to(self, _):
+        return self
+
+
+def test_weights_are_saved_right_after_training_and_before_any_scoring():
+    order = list(cells(FINETUNE))
+    assert order.index("save-weights") == order.index("train") + 1
+    before = "\n".join(cells(FINETUNE)[i] for i in order[: order.index("save-weights") + 1])
+    assert "cham_diem" not in before and "generate(" not in before and "matplotlib" not in before
+
+
+def test_scoring_runs_from_the_saved_weights_and_resumes_after_a_reconnect(tmp_path, monkeypatch, finetune, capsys):
+    folder = tmp_path / "v3"
+    colab = FakeColab(monkeypatch, finetune, folder)
+    ns = run(FINETUNE, "folder", **colab.ns)
+    assert ns["DA_LUU"] is False
+    colab.trained()
+    (folder / "model.gguf").write_bytes(b"x")
+    (folder / "thong_tin.json").write_text('{"phien_ban": "v3"}', encoding="utf-8")
+
+    # Phiên mới sau khi mất kết nối: không nạp model gốc để học, không đổi tên thư mục, chỉ chấm.
+    steps = ("folder", "load", "save-weights", "scoring", "evaluate", "compare-old", "finish")
+    ns = run(FINETUNE, *steps, **colab.ns)
+    assert ns["DA_LUU"] is True and colab.events == ["load lora", "drive"]
+    exam, new = finetune["DE_KIEM_TRA"], finetune["DE_CHUC_NANG"]
+    assert ns["SAU"]["dung_tham_so"] == len(exam) and ns["TRUOC"]["dung_tham_so"] == sum(t is None for _, t, _ in exam)
     assert "Không chấm được bản v2" in capsys.readouterr().out
-    saved = json.loads((tmp_path / "ket_qua_cham.json").read_text(encoding="utf-8"))
+    info = json.loads((folder / "thong_tin.json").read_text(encoding="utf-8"))
+    assert info["phien_ban"] == "v3" and info["sau"] == ns["SAU"] and info["loss_validation"] == [[50, 0.1]]
+    assert info["chuc_nang_moi"]["v3"]["dung_tham_so"] == len(new)
+    saved = json.loads((folder / "ket_qua_cham.json").read_text(encoding="utf-8"))
     assert set(saved) == {"goc", "v3"} and saved["v3"]["de_moi"][0]["tra_loi"].startswith("<tool_call>")
+    assert not (folder / "checkpoints").exists() and not list(tmp_path.glob("v3-cu-*"))
 
-    asked.clear()
-    run(FINETUNE, "eval-base", **{**ns, "model": Model(right=False)})
-    assert not asked, "chạy lại sau khi mất kết nối thì dùng kết quả đã lưu"
+    colab.asked.clear()
+    run(FINETUNE, *steps, **colab.ns)
+    assert not colab.asked, "câu đã chấm thì dùng kết quả đã lưu"
+
+
+def test_saving_writes_everything_the_demo_needs_without_scores(tmp_path, monkeypatch, finetune):
+    folder = tmp_path / "v3"
+    colab = FakeColab(monkeypatch, finetune, folder)
+    export = tmp_path / "content" / "xuat_gguf"
+    export.mkdir(parents=True)
+    colab.save_pretrained_gguf = lambda *a, **k: (export / "m.Q4_K_M.gguf").write_bytes(b"weights")
+    ns = run(FINETUNE, "folder", **colab.ns)
+    code = cells(FINETUNE)["save-weights"].replace('Path("/content")', "CONTENT")
+    ns |= {"FastLanguageModel": sys.modules["unsloth"].FastLanguageModel, "model": colab, "trainer": None, "tokenizer": colab, "CONTENT": tmp_path / "content"}
+    exec(compile(code, "save-weights", "exec"), ns)  # noqa: S102
+    assert (folder / "model.gguf").read_bytes() == b"weights" and ns["DA_LUU"] is True
+    assert (folder / "Modelfile").exists() and json.loads((folder / "khuon_mau.json").read_text(encoding="utf-8"))["tools"] == finetune["TOOLS"]
+    assert "sau" not in json.loads((folder / "thong_tin.json").read_text(encoding="utf-8"))
+    assert "model" not in ns  # GPU được giải phóng cho bước chấm
+
+
+def test_results_of_an_older_run_are_kept_aside_not_resumed(tmp_path, monkeypatch, finetune):
+    folder = tmp_path / "v3"
+    colab = FakeColab(monkeypatch, finetune, folder)
+    colab.trained()  # lần học trước, chưa có dấu vân tay
+    (folder / "model.gguf").write_bytes(b"old")
+    ns = run(FINETUNE, "folder", **colab.ns)
+    [old] = tmp_path.glob("v3-cu-*")
+    assert (old / "model.gguf").read_bytes() == b"old" and (old / "lora").exists()
+    assert ns["DA_LUU"] is False and [p.name for p in folder.iterdir()] == ["dau_van_tay.txt"]
+
+    colab.trained()  # mất kết nối giữa chừng lần học này: giữ mốc để học tiếp
+    run(FINETUNE, "folder", **colab.ns)
+    assert (folder / "checkpoints").exists() and len(list(tmp_path.glob("v3-cu-*"))) == 1
 
 
 class FakeProcess:
