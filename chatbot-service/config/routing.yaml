@@ -2,7 +2,7 @@
 # không gọi model (dưới khoảng 1 giây, chạy được cả khi model tạm ngưng). Câu không khớp mới cần model.
 # Sửa hành vi chatbot bằng cách sửa bảng này rồi chạy lại bộ kịch bản; không viết cứng trong code.
 # Quy ước so khớp như config/specialty_hints.yaml (có dấu so với có dấu; không dấu so với đã bỏ dấu; nguyên từ).
-version: "2026-12-29"
+version: "2026-12-30"
 
 # Hỏi bác sĩ ĐÃ chẩn đoán gì: mở kết quả đã công bố, không phải nhờ chatbot chẩn đoán. Kiểm trước medical_advice. "chuẩn đoán" là lỗi gõ hay gặp.
 past_diagnosis:
@@ -77,11 +77,11 @@ templates:
     Mình không thể tư vấn chẩn đoán, thuốc hay chỉ định xét nghiệm; việc này cần bác sĩ đánh giá khi khám.
     Mình có thể gợi ý chuyên khoa để bạn đặt lịch, hoặc giúp tìm lịch khám.
   help: >-
-    Mình giúp được: tìm và đặt lịch khám cho bạn hoặc người nhà (ví dụ “da liễu sớm nhất tuần này, dưới 200 nghìn”),
+    Mình giúp được: tìm và đặt lịch khám cho bạn hoặc người nhà,
     cho biết việc cần làm tiếp khi đi khám, xem, đổi hoặc hủy lịch, xem vé, xem trạng thái thanh toán phí khám,
     xem lại kết quả khám đã công bố, và gợi ý chuyên khoa tham khảo khi bạn chưa biết nên khám khoa nào.
   specialty_ask: >-
-    Bạn mô tả giúp mình triệu chứng hoặc vị trí khó chịu (ví dụ: đau bụng trên mấy hôm nay), mình sẽ gợi ý chuyên khoa tham khảo.
+    Bạn mô tả giúp mình triệu chứng hoặc vị trí khó chịu, mình sẽ gợi ý chuyên khoa tham khảo.
   specialty_match: "Theo mô tả của bạn, bạn có thể tham khảo: {names}."
   specialty_fallback: "Mình chưa xác định được chuyên khoa phù hợp từ mô tả. Bạn có thể chọn một trong các chuyên khoa sau:"
   search_other_specialty: "Muốn xem khoa khác, bạn gõ tên khoa hoặc bấm “Tìm lịch khám”."
@@ -95,12 +95,12 @@ templates:
     Mình chưa lấy được dữ liệu lúc này. Bạn thử lại sau ít phút hoặc thao tác trực tiếp trên web bệnh nhân.
   ask_date: "Bạn muốn khám ngày nào{specialty}? Ví dụ: {examples}."
   past_date: "Ngày {date} đã qua. Bạn chọn một ngày từ hôm nay trở đi giúp mình."
-  slots_found: "Các bác sĩ còn suất ngày {date}{specialty} (số suất chỉ để tham khảo, có thể thay đổi khi bạn đặt):"
+  slots_found: "Các bác sĩ còn suất ngày {date}{specialty}:"
   slots_none: "Ngày {date}{specialty} hiện không còn bác sĩ nhận đặt. Bạn thử ngày khác nhé."
   range_earliest: >-
-    Suất sớm nhất từ {first} đến {last}{specialty}, mỗi bác sĩ một ngày (số suất chỉ để tham khảo, có thể thay đổi khi bạn đặt). Muốn ngày khác thì bạn gõ ngày đó:
+    Suất sớm nhất từ {first} đến {last}{specialty}, mỗi bác sĩ một ngày. Muốn ngày khác thì bạn gõ ngày đó:
   range_cheapest: >-
-    Phí khám thấp nhất từ {first} đến {last}{specialty}, mỗi bác sĩ một ngày (số suất chỉ để tham khảo, có thể thay đổi khi bạn đặt). Muốn ngày khác thì bạn gõ ngày đó:
+    Phí khám thấp nhất từ {first} đến {last}{specialty}, mỗi bác sĩ một ngày. Muốn ngày khác thì bạn gõ ngày đó:
   range_none: "Từ {first} đến {last}{specialty} không còn bác sĩ nhận đặt. Bạn gõ ngày khác, hoặc bỏ bớt điều kiện giúp mình."
   person_for: "Tìm lịch khám cho {name}."
   person_ask: "Bạn muốn đặt cho ai? Bạn chọn một hồ sơ của tài khoản này. Chưa có hồ sơ người đó thì bạn thêm ở mục Hồ sơ trước nhé."
